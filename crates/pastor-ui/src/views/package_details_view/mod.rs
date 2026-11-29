@@ -5,7 +5,7 @@ pub mod screenshots;
 pub mod share;
 
 use adw::prelude::*;
-use pastor_core::Package;
+use pastor_core::{Package, TxEventReceiver};
 use pastor_store::Store;
 
 use crate::models::TxMonitor;
@@ -18,7 +18,7 @@ pub fn create_package_details_view(
     monitor: TxMonitor,
     on_select_package: impl Fn(Package) + 'static + Clone,
     on_downgrade: impl Fn(String) + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+    on_transaction_start: impl Fn(TxEventReceiver) + 'static + Clone,
 ) -> gtk4::Widget {
     let scrolled = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -41,7 +41,8 @@ pub fn create_package_details_view(
         .build();
 
     // 1. GNOME HIG Hero Section
-    let (hero_widgets, actions_box) = header::create_hero_box(&pkg, &store, on_select_package.clone());
+    let (hero_widgets, actions_box) =
+        header::create_hero_box(&pkg, &store, on_select_package.clone());
 
     // 2. Actions & Transaction Monitoring (inside the hero, as before)
     actions::setup_actions(
@@ -145,5 +146,4 @@ pub fn create_package_details_view(
     bin.set_child(Some(&scrolled));
 
     bin.upcast()
-
 }

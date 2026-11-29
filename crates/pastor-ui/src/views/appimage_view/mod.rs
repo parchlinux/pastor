@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk4::{gdk, gio, glib};
-use pastor_core::{inspect_appimage, tr, AppImageMetadata, Package};
+use pastor_core::{AppImageMetadata, Package, inspect_appimage, tr};
 use pastor_store::Store;
 
 use inspect_section::populate_inspect_view;
@@ -159,8 +159,8 @@ pub fn create_appimage_view(
     root.append(&stack);
 
     let req_id_cell: Rc<RefCell<u64>> = Rc::new(RefCell::new(0));
-    let load_slot: Rc<RefCell<Option<Rc<dyn Fn(PathBuf)>>>> = Rc::new(RefCell::new(None));
-    let refresh_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let load_slot: crate::slots::PathBufSlot = Rc::new(RefCell::new(None));
+    let refresh_slot: crate::slots::RefreshSlot = Rc::new(RefCell::new(None));
 
     let refresh_list_fn: Rc<dyn Fn()> = {
         let stack = stack.clone();
@@ -277,13 +277,12 @@ pub fn create_appimage_view(
         );
         let trig_drop = trigger_load.clone();
         drop_target.connect_drop(move |_, value, _, _| {
-            if let Ok(file) = value.get::<gio::File>() {
-                if let Some(p) = file.path() {
-                    if p.to_string_lossy().to_lowercase().ends_with(".appimage") {
-                        trig_drop(p);
-                        return true;
-                    }
-                }
+            if let Ok(file) = value.get::<gio::File>()
+                && let Some(p) = file.path()
+                && p.to_string_lossy().to_lowercase().ends_with(".appimage")
+            {
+                trig_drop(p);
+                return true;
             }
             false
         });

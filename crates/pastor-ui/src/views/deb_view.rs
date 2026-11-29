@@ -5,8 +5,8 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk4::{gio, glib};
 use pastor_core::{
-    convert_deb_to_pkg, format_size, host_arch, inspect_deb, tr, DebMetadata, Package,
-    PackageSource, TransactionStep,
+    DebMetadata, Package, PackageSource, TransactionStep, convert_deb_to_pkg, format_size,
+    host_arch, inspect_deb, tr,
 };
 use pastor_store::Store;
 
@@ -52,10 +52,10 @@ fn open_deb_file_dialog(parent_widget: &impl IsA<gtk4::Widget>, on_picked: Rc<dy
         .and_then(|r| r.downcast::<gtk4::Window>().ok());
 
     dialog.open(win.as_ref(), gio::Cancellable::NONE, move |res| {
-        if let Ok(file) = res {
-            if let Some(path) = file.path() {
-                on_picked(path);
-            }
+        if let Ok(file) = res
+            && let Some(path) = file.path()
+        {
+            on_picked(path);
         }
     });
 }
@@ -76,18 +76,15 @@ fn save_pkg_file_dialog(
         .and_then(|r| r.downcast::<gtk4::Window>().ok());
 
     dialog.save(win.as_ref(), gio::Cancellable::NONE, move |res| {
-        if let Ok(file) = res {
-            if let Some(path) = file.path() {
-                on_picked(path);
-            }
+        if let Ok(file) = res
+            && let Some(path) = file.path()
+        {
+            on_picked(path);
         }
     });
 }
 
-pub fn create_deb_view(
-    store: Store,
-    on_select_package: Rc<dyn Fn(Package)>,
-) -> DebViewHandle {
+pub fn create_deb_view(store: Store, on_select_package: Rc<dyn Fn(Package)>) -> DebViewHandle {
     let root = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
         .hexpand(true)
@@ -135,7 +132,9 @@ pub fn create_deb_view(
         .height_request(36)
         .build();
     let loading_label = gtk4::Label::builder()
-        .label(tr("Inspecting .deb package and searching Flatpak, AUR, and Official Repositories..."))
+        .label(tr(
+            "Inspecting .deb package and searching Flatpak, AUR, and Official Repositories...",
+        ))
         .wrap(true)
         .justify(gtk4::Justification::Center)
         .css_classes(["title-4"])
@@ -184,7 +183,7 @@ pub fn create_deb_view(
     root.append(&stack);
 
     let current_request_id: Rc<RefCell<u64>> = Rc::new(RefCell::new(0));
-    let load_fn_slot: Rc<RefCell<Option<Rc<dyn Fn(PathBuf)>>>> = Rc::new(RefCell::new(None));
+    let load_fn_slot: crate::slots::PathBufSlot = Rc::new(RefCell::new(None));
 
     let trigger_load: Rc<dyn Fn(PathBuf)> = {
         let store = store.clone();

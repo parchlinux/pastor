@@ -3,10 +3,11 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk4::glib;
-use pastor_core::Package;
+use pastor_core::{Package, TxEventReceiver};
 use pastor_store::Store;
 
 use crate::models::TxMonitor;
+use crate::views::PackageListActions;
 use crate::views::{create_loading_view, create_package_list_view};
 
 pub struct SearchController {
@@ -14,19 +15,33 @@ pub struct SearchController {
     pub open_package_fn: Rc<dyn Fn(String)>,
 }
 
+/// Shared navigation state passed from the main window: the current page
+/// name, the live section title/subtitle shown in the header, and the
+/// closures that keep them in sync with view changes.
+pub struct NavState {
+    pub current_page_name: Rc<RefCell<String>>,
+    pub active_section_title: Rc<RefCell<String>>,
+    pub active_section_sub: Rc<RefCell<String>>,
+    pub sync_title: Rc<dyn Fn()>,
+    pub go_back: Rc<dyn Fn()>,
+}
+
 pub fn setup_search_controller(
     search_entry: &gtk4::SearchEntry,
     store: &Store,
     monitor: &TxMonitor,
-    navigate_to_view: Rc<dyn Fn(&str, Option<gtk4::Widget>)>,
+    navigate_to_view: crate::slots::NavigateFn,
     on_select_pkg: impl Fn(Package) + 'static + Clone,
-    on_tx_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
-    go_back: Rc<dyn Fn()>,
-    current_page_name: Rc<RefCell<String>>,
-    sync_title: Rc<dyn Fn()>,
-    active_section_title: Rc<RefCell<String>>,
-    active_section_sub: Rc<RefCell<String>>,
+    on_tx_start: impl Fn(TxEventReceiver) + 'static + Clone,
+    nav: NavState,
 ) -> SearchController {
+    let NavState {
+        current_page_name,
+        active_section_title,
+        active_section_sub,
+        sync_title,
+        go_back,
+    } = nav;
     let search_generation = Rc::new(Cell::new(0u64));
     let debounce_timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
 
@@ -99,10 +114,12 @@ pub fn setup_search_controller(
                         &q_title,
                         pastor_core::tr("Filtered packages matching your search query across all active ecosystems"),
                         results,
-                        store_s,
-                        monitor_s,
-                        on_sel_s,
-                        on_tx_s,
+                        PackageListActions {
+                            store: store_s,
+                            monitor: monitor_s,
+                            on_select: Rc::new(on_sel_s),
+                            on_transaction_start: Rc::new(on_tx_s),
+                        },
                         false,
                     )
                     .widget;
@@ -129,7 +146,10 @@ pub fn setup_search_controller(
         let search_entry_sub = search_entry.clone();
 
         Rc::new(move |pkg_name: String| {
-            let clean = pkg_name.strip_suffix(".desktop").unwrap_or(&pkg_name).to_string();
+            let clean = pkg_name
+                .strip_suffix(".desktop")
+                .unwrap_or(&pkg_name)
+                .to_string();
             let nav_c = nav.clone();
             let store_c = store.clone();
             let on_sel_c = on_sel.clone();
@@ -200,13 +220,11 @@ pub fn setup_search_controller(
             let timer_holder_inner = timer_holder.clone();
             let query_clone = query.clone();
 
-            let source_id = glib::timeout_add_local_once(
-                std::time::Duration::from_millis(250),
-                move || {
+            let source_id =
+                glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
                     timer_holder_inner.borrow_mut().take();
                     exec_clone(query_clone);
-                },
-            );
+                });
             *timer_holder.borrow_mut() = Some(source_id);
         });
     }

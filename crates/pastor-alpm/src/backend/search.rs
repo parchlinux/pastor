@@ -30,15 +30,23 @@ pub fn search(
     if tokens.is_empty() {
         // Return popular desktop applications when query is empty
         for (pkgname, meta) in &catalog.by_pkgname {
-            if let Some(pkg) = alpm.syncdbs().pkg(pkgname.as_str()).ok().or_else(|| localdb.pkg(pkgname.as_str()).ok()) {
-                if seen_names.insert(pkg.name().to_string()) {
-                    let score = if !meta.screenshots.is_empty() { 100 } else { 50 };
-                    let inst = localdb.pkg(pkg.name()).ok();
-                    matched_pkgs.push((score, build_package(&alpm, &pkg, inst, catalog)));
-                }
+            if let Some(pkg) = alpm
+                .syncdbs()
+                .pkg(pkgname.as_str())
+                .ok()
+                .or_else(|| localdb.pkg(pkgname.as_str()).ok())
+                && seen_names.insert(pkg.name().to_string())
+            {
+                let score = if !meta.screenshots.is_empty() {
+                    100
+                } else {
+                    50
+                };
+                let inst = localdb.pkg(pkg.name()).ok();
+                matched_pkgs.push((score, build_package(&alpm, pkg, inst, catalog)));
             }
         }
-        matched_pkgs.sort_by(|a, b| b.0.cmp(&a.0));
+        matched_pkgs.sort_by_key(|a| std::cmp::Reverse(a.0));
         return Ok(matched_pkgs.into_iter().map(|(_, p)| p).collect());
     }
 
@@ -49,11 +57,23 @@ pub fn search(
         let name_lower = name.to_lowercase();
         let meta = catalog.get(name);
 
-        let title_lower = meta.as_ref().map(|m| m.name.to_lowercase()).unwrap_or_default();
-        let id_lower = meta.as_ref().map(|m| m.id.to_lowercase()).unwrap_or_default();
-        let summary_lower = meta.as_ref().map(|m| m.summary.to_lowercase()).unwrap_or_default();
+        let title_lower = meta
+            .as_ref()
+            .map(|m| m.name.to_lowercase())
+            .unwrap_or_default();
+        let id_lower = meta
+            .as_ref()
+            .map(|m| m.id.to_lowercase())
+            .unwrap_or_default();
+        let summary_lower = meta
+            .as_ref()
+            .map(|m| m.summary.to_lowercase())
+            .unwrap_or_default();
         let desc_lower = pkg.desc().unwrap_or_default().to_lowercase();
-        let keywords: Vec<String> = meta.as_ref().map(|m| m.keywords.iter().map(|k| k.to_lowercase()).collect()).unwrap_or_default();
+        let keywords: Vec<String> = meta
+            .as_ref()
+            .map(|m| m.keywords.iter().map(|k| k.to_lowercase()).collect())
+            .unwrap_or_default();
 
         let mut score = 0;
 
@@ -120,9 +140,9 @@ pub fn search(
             score += (matched_token_count as i32) * 150;
         }
 
-        if meta.is_some() {
+        if let Some(meta) = &meta {
             score += 250;
-            if !meta.as_ref().unwrap().screenshots.is_empty() {
+            if !meta.screenshots.is_empty() {
                 score += 50;
             }
         }
@@ -141,7 +161,7 @@ pub fn search(
         if let Ok(pkgs) = db.search(tokens.iter()) {
             for pkg in pkgs {
                 if seen_names.insert(pkg.name().to_string()) {
-                    matched_pkgs.push(score_and_build(&pkg));
+                    matched_pkgs.push(score_and_build(pkg));
                 }
             }
         }
@@ -155,7 +175,7 @@ pub fn search(
                         break;
                     }
                     if seen_names.insert(pkg.name().to_string()) {
-                        matched_pkgs.push(score_and_build(&pkg));
+                        matched_pkgs.push(score_and_build(pkg));
                     }
                 }
             }
@@ -167,21 +187,19 @@ pub fn search(
         let id_match = meta.id.to_lowercase().contains(&q);
         let kw_match = meta.keywords.iter().any(|k| k.to_lowercase().contains(&q));
 
-        if name_match || id_match || kw_match {
-            if !seen_names.contains(pkgname.as_str()) {
-                if let Ok(pkg) = alpm.syncdbs().pkg(pkgname.as_str()) {
-                    seen_names.insert(pkg.name().to_string());
-                    matched_pkgs.push(score_and_build(&pkg));
-                } else if let Ok(pkg) = localdb.pkg(pkgname.as_str()) {
-                    seen_names.insert(pkg.name().to_string());
-                    matched_pkgs.push(score_and_build(&pkg));
-                }
+        if (name_match || id_match || kw_match) && !seen_names.contains(pkgname.as_str()) {
+            if let Ok(pkg) = alpm.syncdbs().pkg(pkgname.as_str()) {
+                seen_names.insert(pkg.name().to_string());
+                matched_pkgs.push(score_and_build(pkg));
+            } else if let Ok(pkg) = localdb.pkg(pkgname.as_str()) {
+                seen_names.insert(pkg.name().to_string());
+                matched_pkgs.push(score_and_build(pkg));
             }
         }
     }
 
     matched_pkgs.retain(|(s, _)| *s > 0);
-    matched_pkgs.sort_by(|a, b| b.0.cmp(&a.0));
+    matched_pkgs.sort_by_key(|a| std::cmp::Reverse(a.0));
     matched_pkgs.truncate(100);
 
     Ok(matched_pkgs.into_iter().map(|(_, p)| p).collect())
@@ -201,59 +219,101 @@ pub fn get_by_category(
     match category {
         PackageCategory::Featured => {
             let picks = [
-                "firefox", "vlc", "gimp", "inkscape", "blender", "libreoffice-fresh",
-                "obs-studio", "kdenlive", "audacity", "code", "steam", "telegram-desktop",
-                "discord", "mpv", "parch-pacman", "fastfetch", "btop",
+                "firefox",
+                "vlc",
+                "gimp",
+                "inkscape",
+                "blender",
+                "libreoffice-fresh",
+                "obs-studio",
+                "kdenlive",
+                "audacity",
+                "code",
+                "steam",
+                "telegram-desktop",
+                "discord",
+                "mpv",
+                "parch-pacman",
+                "fastfetch",
+                "btop",
             ];
             for name in picks {
-                if let Some(pkg) = alpm.syncdbs().pkg(name).ok().or_else(|| localdb.pkg(name).ok()) {
-                    if seen.insert(pkg.name().to_string()) {
-                        let inst = localdb.pkg(pkg.name()).ok();
-                        packages.push(build_package(&alpm, &pkg, inst, catalog));
-                    }
+                if let Some(pkg) = alpm
+                    .syncdbs()
+                    .pkg(name)
+                    .ok()
+                    .or_else(|| localdb.pkg(name).ok())
+                    && seen.insert(pkg.name().to_string())
+                {
+                    let inst = localdb.pkg(pkg.name()).ok();
+                    packages.push(build_package(&alpm, pkg, inst, catalog));
                 }
             }
         }
         PackageCategory::System => {
             for (pkgname, meta) in &catalog.by_pkgname {
-                if meta.categories.contains(&PackageCategory::System) {
-                    if let Some(pkg) = alpm.syncdbs().pkg(pkgname.as_str()).ok().or_else(|| localdb.pkg(pkgname.as_str()).ok()) {
-                        if seen.insert(pkg.name().to_string()) {
-                            let inst = localdb.pkg(pkg.name()).ok();
-                            packages.push(build_package(&alpm, &pkg, inst, catalog));
-                        }
-                    }
+                if meta.categories.contains(&PackageCategory::System)
+                    && let Some(pkg) = alpm
+                        .syncdbs()
+                        .pkg(pkgname.as_str())
+                        .ok()
+                        .or_else(|| localdb.pkg(pkgname.as_str()).ok())
+                    && seen.insert(pkg.name().to_string())
+                {
+                    let inst = localdb.pkg(pkg.name()).ok();
+                    packages.push(build_package(&alpm, pkg, inst, catalog));
                 }
             }
             let picks = [
-                "parch-pacman", "mirrorman", "parch-alacritty", "paccache",
-                "fastfetch", "btop", "htop", "fish", "zsh", "micro",
-                "snapper", "btrfs-progs", "gparted",
+                "parch-pacman",
+                "mirrorman",
+                "parch-alacritty",
+                "paccache",
+                "fastfetch",
+                "btop",
+                "htop",
+                "fish",
+                "zsh",
+                "micro",
+                "snapper",
+                "btrfs-progs",
+                "gparted",
             ];
             for name in picks {
-                if let Some(pkg) = alpm.syncdbs().pkg(name).ok().or_else(|| localdb.pkg(name).ok()) {
-                    if seen.insert(pkg.name().to_string()) {
-                        let inst = localdb.pkg(pkg.name()).ok();
-                        packages.push(build_package(&alpm, &pkg, inst, catalog));
-                    }
+                if let Some(pkg) = alpm
+                    .syncdbs()
+                    .pkg(name)
+                    .ok()
+                    .or_else(|| localdb.pkg(name).ok())
+                    && seen.insert(pkg.name().to_string())
+                {
+                    let inst = localdb.pkg(pkg.name()).ok();
+                    packages.push(build_package(&alpm, pkg, inst, catalog));
                 }
             }
         }
         _ => {
             for (pkgname, meta) in &catalog.by_pkgname {
-                if meta.categories.contains(&category) {
-                    if let Some(pkg) = alpm.syncdbs().pkg(pkgname.as_str()).ok().or_else(|| localdb.pkg(pkgname.as_str()).ok()) {
-                        if seen.insert(pkg.name().to_string()) {
-                            let inst = localdb.pkg(pkg.name()).ok();
-                            packages.push(build_package(&alpm, &pkg, inst, catalog));
-                        }
-                    }
+                if meta.categories.contains(&category)
+                    && let Some(pkg) = alpm
+                        .syncdbs()
+                        .pkg(pkgname.as_str())
+                        .ok()
+                        .or_else(|| localdb.pkg(pkgname.as_str()).ok())
+                    && seen.insert(pkg.name().to_string())
+                {
+                    let inst = localdb.pkg(pkg.name()).ok();
+                    packages.push(build_package(&alpm, pkg, inst, catalog));
                 }
             }
         }
     }
 
-    packages.sort_by(|a, b| a.display_title().to_lowercase().cmp(&b.display_title().to_lowercase()));
+    packages.sort_by(|a, b| {
+        a.display_title()
+            .to_lowercase()
+            .cmp(&b.display_title().to_lowercase())
+    });
     Ok(packages)
 }
 
@@ -265,10 +325,14 @@ pub fn get_package(
     let alpm = create_alpm(pacman)?;
     let localdb = alpm.localdb();
 
-    let pkg_opt = alpm.syncdbs().pkg(name).ok().or_else(|| localdb.pkg(name).ok());
+    let pkg_opt = alpm
+        .syncdbs()
+        .pkg(name)
+        .ok()
+        .or_else(|| localdb.pkg(name).ok());
     if let Some(pkg) = pkg_opt {
         let inst = localdb.pkg(name).ok();
-        Ok(Some(build_package(&alpm, &pkg, inst, catalog)))
+        Ok(Some(build_package(&alpm, pkg, inst, catalog)))
     } else {
         Ok(None)
     }
@@ -285,10 +349,13 @@ pub fn get_packages_batch(
 
     let mut pkgs = Vec::with_capacity(names.len());
     for name in names {
-        let pkg_opt = syncdbs.pkg(name.as_str()).ok().or_else(|| localdb.pkg(name.as_str()).ok());
+        let pkg_opt = syncdbs
+            .pkg(name.as_str())
+            .ok()
+            .or_else(|| localdb.pkg(name.as_str()).ok());
         if let Some(pkg) = pkg_opt {
             let inst = localdb.pkg(name.as_str()).ok();
-            pkgs.push(build_package(&alpm, &pkg, inst, catalog));
+            pkgs.push(build_package(&alpm, pkg, inst, catalog));
         }
     }
     Ok(pkgs)
@@ -303,10 +370,14 @@ pub fn installed(
 
     let mut packages = Vec::new();
     for pkg in localdb.pkgs() {
-        packages.push(build_package(&alpm, &pkg, Some(&pkg), catalog));
+        packages.push(build_package(&alpm, pkg, Some(pkg), catalog));
     }
 
-    packages.sort_by(|a, b| a.display_title().to_lowercase().cmp(&b.display_title().to_lowercase()));
+    packages.sort_by(|a, b| {
+        a.display_title()
+            .to_lowercase()
+            .cmp(&b.display_title().to_lowercase())
+    });
     Ok(packages)
 }
 
@@ -323,7 +394,7 @@ pub fn updates(pacman: &pacmanconf::Config) -> Result<Vec<PackageUpdate>, Pastor
                     let localdb = user_alpm.localdb();
                     for pkg in user_alpm.trans_add() {
                         if let Ok(local_pkg) = localdb.pkg(pkg.name()) {
-                            let source = determine_source(&user_alpm, &pkg);
+                            let source = determine_source(&user_alpm, pkg);
                             let dl_size = if pkg.download_size() > 0 {
                                 Some(pkg.download_size() as u64)
                             } else {
@@ -353,10 +424,11 @@ pub fn updates(pacman: &pacmanconf::Config) -> Result<Vec<PackageUpdate>, Pastor
     let mut alpm = create_alpm(pacman)?;
 
     let flags = TransFlag::NO_LOCK;
-    alpm.trans_init(flags).map_err(|e| PastorError::BackendError {
-        backend: "alpm".into(),
-        message: format!("Failed to initialize upgrade transaction: {e}"),
-    })?;
+    alpm.trans_init(flags)
+        .map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Failed to initialize upgrade transaction: {e}"),
+        })?;
 
     let mut updates = Vec::new();
 
@@ -365,7 +437,7 @@ pub fn updates(pacman: &pacmanconf::Config) -> Result<Vec<PackageUpdate>, Pastor
             let localdb = alpm.localdb();
             for pkg in alpm.trans_add() {
                 if let Ok(local_pkg) = localdb.pkg(pkg.name()) {
-                    let source = determine_source(&alpm, &pkg);
+                    let source = determine_source(&alpm, pkg);
                     let dl_size = if pkg.download_size() > 0 {
                         Some(pkg.download_size() as u64)
                     } else {
@@ -391,22 +463,22 @@ pub fn updates(pacman: &pacmanconf::Config) -> Result<Vec<PackageUpdate>, Pastor
             if ignores.iter().any(|ig| ig == local_pkg.name()) {
                 continue;
             }
-            if let Ok(remote_pkg) = alpm.syncdbs().pkg(local_pkg.name()) {
-                if alpm::vercmp(remote_pkg.version().as_str(), local_pkg.version().as_str()).is_gt() {
-                    let source = determine_source(&alpm, &remote_pkg);
-                    let dl_size = if remote_pkg.download_size() > 0 {
-                        Some(remote_pkg.download_size() as u64)
-                    } else {
-                        None
-                    };
-                    updates.push(PackageUpdate {
-                        id: PackageId::new(remote_pkg.name(), source),
-                        current_version: local_pkg.version().to_string(),
-                        new_version: remote_pkg.version().to_string(),
-                        download_size: dl_size,
-                        changelog: None,
-                    });
-                }
+            if let Ok(remote_pkg) = alpm.syncdbs().pkg(local_pkg.name())
+                && alpm::vercmp(remote_pkg.version().as_str(), local_pkg.version().as_str()).is_gt()
+            {
+                let source = determine_source(&alpm, remote_pkg);
+                let dl_size = if remote_pkg.download_size() > 0 {
+                    Some(remote_pkg.download_size() as u64)
+                } else {
+                    None
+                };
+                updates.push(PackageUpdate {
+                    id: PackageId::new(remote_pkg.name(), source),
+                    current_version: local_pkg.version().to_string(),
+                    new_version: remote_pkg.version().to_string(),
+                    download_size: dl_size,
+                    changelog: None,
+                });
             }
         }
     }
@@ -416,7 +488,10 @@ pub fn updates(pacman: &pacmanconf::Config) -> Result<Vec<PackageUpdate>, Pastor
 
 pub fn get_installed_pkg_version(pacman: &pacmanconf::Config, name: &str) -> Option<String> {
     if let Ok(alpm) = create_alpm(pacman) {
-        alpm.localdb().pkg(name).ok().map(|p| p.version().to_string())
+        alpm.localdb()
+            .pkg(name)
+            .ok()
+            .map(|p| p.version().to_string())
     } else {
         None
     }

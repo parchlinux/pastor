@@ -30,7 +30,10 @@ async fn test_store_search_and_priority() {
 #[tokio::test]
 async fn test_gedit_alternatives() {
     let store = Store::new();
-    let alts = store.get_alternatives("org.gnome.gedit.desktop").await.unwrap();
+    let alts = store
+        .get_alternatives("org.gnome.gedit.desktop")
+        .await
+        .unwrap();
     assert!(!alts.is_empty());
     assert!(alts.iter().any(|p| p.name.contains("gedit")));
 }
@@ -64,7 +67,7 @@ async fn test_active_transactions_tracking() {
 
 #[tokio::test]
 async fn test_package_deduplication() {
-    use pastor_core::{Package, PackageId, PackageSource, ParchRepoType, PackageState};
+    use pastor_core::{Package, PackageId, PackageSource, PackageState, ParchRepoType};
 
     let alpm_gedit = Package {
         id: PackageId {
@@ -93,7 +96,9 @@ async fn test_package_deduplication() {
     let flatpak_gedit = Package {
         id: PackageId {
             name: "org.gnome.gedit".to_string(),
-            source: PackageSource::Flatpak { remote: "flathub".to_string() },
+            source: PackageSource::Flatpak {
+                remote: "flathub".to_string(),
+            },
         },
         name: "org.gnome.gedit".to_string(),
         display_name: Some("GNOME Text Editor".to_string()),
@@ -119,5 +124,3 @@ async fn test_package_deduplication() {
     assert_eq!(deduped.len(), 1);
     assert_eq!(deduped[0].id, alpm_gedit.id);
 }
-
-

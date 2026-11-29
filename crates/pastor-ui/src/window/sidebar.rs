@@ -1,5 +1,5 @@
 use adw::prelude::*;
-use pastor_core::{tr, PackageCategory};
+use pastor_core::{PackageCategory, tr};
 
 pub struct SidebarComponents {
     pub toolbar: adw::ToolbarView,
@@ -12,9 +12,7 @@ pub struct SidebarComponents {
 }
 
 pub fn create_nav_row(title: &str, icon_name: &str) -> gtk4::ListBoxRow {
-    let row = gtk4::ListBoxRow::builder()
-        .activatable(true)
-        .build();
+    let row = gtk4::ListBoxRow::builder().activatable(true).build();
 
     let hbox = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
@@ -49,9 +47,7 @@ pub fn build_sidebar() -> SidebarComponents {
         .show_end_title_buttons(false)
         .show_start_title_buttons(false)
         .build();
-    let sidebar_title = adw::WindowTitle::builder()
-        .title(tr("Parch Store"))
-        .build();
+    let sidebar_title = adw::WindowTitle::builder().title(tr("Parch Store")).build();
     sidebar_header.set_title_widget(Some(&sidebar_title));
 
     let sidebar_collapse_btn = gtk4::Button::builder()
@@ -101,9 +97,7 @@ pub fn build_sidebar() -> SidebarComponents {
     sidebar_box.append(&nav_group);
 
     // System Group
-    let system_group = adw::PreferencesGroup::builder()
-        .title(tr("System"))
-        .build();
+    let system_group = adw::PreferencesGroup::builder().title(tr("System")).build();
     let system_list = gtk4::ListBox::builder()
         .selection_mode(gtk4::SelectionMode::Single)
         .css_classes(["navigation-sidebar"])
@@ -133,7 +127,11 @@ pub fn build_sidebar() -> SidebarComponents {
     let active_categories: Vec<PackageCategory> = PackageCategory::all()
         .iter()
         .copied()
-        .filter(|c| *c != PackageCategory::Android && *c != PackageCategory::Featured && *c != PackageCategory::ParchPicks)
+        .filter(|c| {
+            *c != PackageCategory::Android
+                && *c != PackageCategory::Featured
+                && *c != PackageCategory::ParchPicks
+        })
         .collect();
 
     for cat in &active_categories {

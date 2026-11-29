@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use futures::future::join_all;
-pub use pastor_core::*;
 use pastor_alpm::AlpmBackend;
 use pastor_aur::AurBackend;
+pub use pastor_core::*;
 use pastor_flatpak::FlatpakBackend;
 #[cfg(feature = "mock")]
 use pastor_mock::MockPackageBackend;
@@ -237,14 +237,15 @@ impl Store {
         });
 
         // Enrich packages lacking icons with Flathub/AppStream icons matching the same app name
-        let mut icon_map: std::collections::HashMap<String, PackageIcon> = std::collections::HashMap::new();
+        let mut icon_map: std::collections::HashMap<String, PackageIcon> =
+            std::collections::HashMap::new();
         for p in &all_pkgs {
-            if let Some(ref icon) = p.icon {
-                if matches!(icon, PackageIcon::LocalPath(_)) {
-                    let short = p.name.rsplit('.').next().unwrap_or(&p.name).to_lowercase();
-                    icon_map.insert(short, icon.clone());
-                    icon_map.insert(p.display_title().to_lowercase(), icon.clone());
-                }
+            if let Some(ref icon) = p.icon
+                && matches!(icon, PackageIcon::LocalPath(_))
+            {
+                let short = p.name.rsplit('.').next().unwrap_or(&p.name).to_lowercase();
+                icon_map.insert(short, icon.clone());
+                icon_map.insert(p.display_title().to_lowercase(), icon.clone());
             }
         }
 
@@ -260,7 +261,10 @@ impl Store {
             };
             if is_generic {
                 let short = p.name.rsplit('.').next().unwrap_or(&p.name).to_lowercase();
-                if let Some(icon) = icon_map.get(&short).or_else(|| icon_map.get(&p.display_title().to_lowercase())) {
+                if let Some(icon) = icon_map
+                    .get(&short)
+                    .or_else(|| icon_map.get(&p.display_title().to_lowercase()))
+                {
                     p.icon = Some(icon.clone());
                 }
             }
@@ -279,10 +283,11 @@ impl Store {
             let title = p.display_title().to_lowercase().trim().to_string();
             let is_dup = if !short.is_empty() && seen_keys.contains(&format!("short:{}", short)) {
                 true
-            } else if !title.is_empty() && title != "application" && title != "package" && seen_keys.contains(&format!("title:{}", title)) {
-                true
             } else {
-                false
+                !title.is_empty()
+                    && title != "application"
+                    && title != "package"
+                    && seen_keys.contains(&format!("title:{}", title))
             };
 
             if !is_dup {
@@ -307,10 +312,10 @@ impl Store {
     pub async fn get_package(&self, id: &PackageId) -> Result<Option<Package>, PastorError> {
         let config = self.module_config();
         for b in &self.backends {
-            if self.is_backend_enabled(b.as_ref(), &config) {
-                if let Ok(Some(pkg)) = b.get_package(id).await {
-                    return Ok(Some(pkg));
-                }
+            if self.is_backend_enabled(b.as_ref(), &config)
+                && let Ok(Some(pkg)) = b.get_package(id).await
+            {
+                return Ok(Some(pkg));
             }
         }
         Ok(None)
@@ -321,27 +326,20 @@ impl Store {
         let mut futures = Vec::new();
         for b in &self.backends {
             if self.is_backend_enabled(b.as_ref(), &config) {
-                let relevant_ids: Vec<PackageId> = ids
-                    .iter()
-                    .filter(|id| b.handles(id))
-                    .cloned()
-                    .collect();
+                let relevant_ids: Vec<PackageId> =
+                    ids.iter().filter(|id| b.handles(id)).cloned().collect();
                 if !relevant_ids.is_empty() {
                     let b = b.clone();
-                    futures.push(async move {
-                        b.get_packages_batch(&relevant_ids).await
-                    });
+                    futures.push(async move { b.get_packages_batch(&relevant_ids).await });
                 }
             }
         }
 
         let results = futures::future::join_all(futures).await;
         let mut map = HashMap::new();
-        for res in results {
-            if let Ok(pkgs) = res {
-                for p in pkgs {
-                    map.insert(p.id.clone(), p);
-                }
+        for pkgs in results.into_iter().flatten() {
+            for p in pkgs {
+                map.insert(p.id.clone(), p);
             }
         }
         map
@@ -358,21 +356,23 @@ impl Store {
 
         let results = join_all(futures).await;
         let mut installed = Vec::new();
-        for res in results {
-            if let Ok(pkgs) = res {
-                for p in pkgs {
-                    if config.is_source_enabled(&p.id.source) {
-                        installed.push(p);
-                    }
+        for pkgs in results.into_iter().flatten() {
+            for p in pkgs {
+                if config.is_source_enabled(&p.id.source) {
+                    installed.push(p);
                 }
             }
         }
         // Check for available updates to mark PackageState::UpdateAvailable
         if let Ok(updates) = self.get_updates().await {
-            let update_ids: std::collections::HashSet<String> = updates.into_iter().map(|u| u.id.name).collect();
+            let update_ids: std::collections::HashSet<String> =
+                updates.into_iter().map(|u| u.id.name).collect();
             for p in &mut installed {
                 let clean = p.id.name.strip_suffix(".desktop").unwrap_or(&p.id.name);
-                if update_ids.contains(&p.id.name) || update_ids.contains(&p.name) || update_ids.contains(clean) {
+                if update_ids.contains(&p.id.name)
+                    || update_ids.contains(&p.name)
+                    || update_ids.contains(clean)
+                {
                     p.state = PackageState::UpdateAvailable;
                 }
             }
@@ -392,19 +392,20 @@ impl Store {
 
         let results = join_all(futures).await;
         let mut updates = Vec::new();
-        for res in results {
-            if let Ok(up_list) = res {
-                for up in up_list {
-                    if config.is_source_enabled(&up.id.source) {
-                        updates.push(up);
-                    }
+        for up_list in results.into_iter().flatten() {
+            for up in up_list {
+                if config.is_source_enabled(&up.id.source) {
+                    updates.push(up);
                 }
             }
         }
         Ok(updates)
     }
 
-    pub async fn get_by_category(&self, category: PackageCategory) -> Result<Vec<Package>, PastorError> {
+    pub async fn get_by_category(
+        &self,
+        category: PackageCategory,
+    ) -> Result<Vec<Package>, PastorError> {
         let config = self.module_config();
         let mut futures = Vec::new();
         for b in &self.backends {
@@ -459,7 +460,9 @@ impl Store {
     }
 
     pub async fn get_alternatives(&self, package_name: &str) -> Result<Vec<Package>, PastorError> {
-        let clean = package_name.strip_suffix(".desktop").unwrap_or(package_name);
+        let clean = package_name
+            .strip_suffix(".desktop")
+            .unwrap_or(package_name);
         let short_name = clean.rsplit('.').next().unwrap_or(clean);
 
         if short_name.is_empty() {
@@ -506,7 +509,13 @@ impl Store {
         &self,
         package_name: &str,
     ) -> Result<
-        (String, pastor_aur::TrustReport, pastor_aur::ScanReport, String, Vec<String>),
+        (
+            String,
+            pastor_aur::TrustReport,
+            pastor_aur::ScanReport,
+            String,
+            Vec<String>,
+        ),
         PastorError,
     > {
         if let Some(ref aur) = self.aur_backend {
@@ -592,7 +601,9 @@ impl Store {
             }
         }
         if was_active {
-            let _ = self.tx_broadcaster.send(ActiveTransactionEvent::Cancelled(id.clone()));
+            let _ = self
+                .tx_broadcaster
+                .send(ActiveTransactionEvent::Cancelled(id.clone()));
         }
         Ok(())
     }
@@ -665,7 +676,8 @@ impl Store {
                 if let Ok(mut guard) = active_map.write() {
                     guard.remove(&id_clone);
                 }
-                let _ = broadcaster.send(ActiveTransactionEvent::Failed(id_clone.clone(), failed_msg));
+                let _ =
+                    broadcaster.send(ActiveTransactionEvent::Failed(id_clone.clone(), failed_msg));
                 let _ = tx.send(failed).await;
                 return;
             }
@@ -673,16 +685,16 @@ impl Store {
             let join_handle = tokio::spawn(async move {
                 // Source-based routing means exactly one backend should handle
                 // the id; never fan out to further backends after the first.
-                if let Some(b) = b_clone.first() {
-                    if let Err(e) = b.install(&id_clone, backend_tx.clone()).await {
-                        let _ = backend_tx
-                            .send(TransactionEvent {
-                                step: TransactionStep::Failed(e.to_string()),
-                                progress_fraction: 1.0,
-                                log_message: format!("Error installing: {e}"),
-                            })
-                            .await;
-                    }
+                if let Some(b) = b_clone.first()
+                    && let Err(e) = b.install(&id_clone, backend_tx.clone()).await
+                {
+                    let _ = backend_tx
+                        .send(TransactionEvent {
+                            step: TransactionStep::Failed(e.to_string()),
+                            progress_fraction: 1.0,
+                            log_message: format!("Error installing: {e}"),
+                        })
+                        .await;
                 }
             });
 
@@ -710,7 +722,8 @@ impl Store {
                         if let Ok(mut guard) = active_map.write() {
                             guard.remove(&id);
                         }
-                        let _ = broadcaster.send(ActiveTransactionEvent::Failed(id.clone(), err.clone()));
+                        let _ = broadcaster
+                            .send(ActiveTransactionEvent::Failed(id.clone(), err.clone()));
                     }
                     _ => {
                         let info = ActiveTransactionInfo {
@@ -817,22 +830,23 @@ impl Store {
                 if let Ok(mut guard) = active_map.write() {
                     guard.remove(&id_clone);
                 }
-                let _ = broadcaster.send(ActiveTransactionEvent::Failed(id_clone.clone(), failed_msg));
+                let _ =
+                    broadcaster.send(ActiveTransactionEvent::Failed(id_clone.clone(), failed_msg));
                 let _ = tx.send(failed).await;
                 return;
             }
 
             let join_handle = tokio::spawn(async move {
-                if let Some(b) = b_clone.first() {
-                    if let Err(e) = b.remove(&id_clone, backend_tx.clone()).await {
-                        let _ = backend_tx
-                            .send(TransactionEvent {
-                                step: TransactionStep::Failed(e.to_string()),
-                                progress_fraction: 1.0,
-                                log_message: format!("Error removing: {e}"),
-                            })
-                            .await;
-                    }
+                if let Some(b) = b_clone.first()
+                    && let Err(e) = b.remove(&id_clone, backend_tx.clone()).await
+                {
+                    let _ = backend_tx
+                        .send(TransactionEvent {
+                            step: TransactionStep::Failed(e.to_string()),
+                            progress_fraction: 1.0,
+                            log_message: format!("Error removing: {e}"),
+                        })
+                        .await;
                 }
             });
 
@@ -860,7 +874,8 @@ impl Store {
                         if let Ok(mut guard) = active_map.write() {
                             guard.remove(&id);
                         }
-                        let _ = broadcaster.send(ActiveTransactionEvent::Failed(id.clone(), err.clone()));
+                        let _ = broadcaster
+                            .send(ActiveTransactionEvent::Failed(id.clone(), err.clone()));
                     }
                     _ => {
                         let info = ActiveTransactionInfo {
@@ -901,12 +916,11 @@ impl Store {
     pub async fn get_downgrade_versions(&self, id: &PackageId) -> Result<Vec<String>, PastorError> {
         let config = self.module_config();
         for b in &self.backends {
-            if is_backend_enabled_for(b.as_ref(), &config) {
-                if let Ok(versions) = b.downgrade_versions(id).await {
-                    if !versions.is_empty() {
-                        return Ok(versions);
-                    }
-                }
+            if is_backend_enabled_for(b.as_ref(), &config)
+                && let Ok(versions) = b.downgrade_versions(id).await
+                && !versions.is_empty()
+            {
+                return Ok(versions);
             }
         }
         Ok(vec![])
@@ -931,7 +945,9 @@ impl Store {
             } else {
                 let _ = tx
                     .send(TransactionEvent {
-                        step: TransactionStep::Failed("No backend available for downgrade".to_string()),
+                        step: TransactionStep::Failed(
+                            "No backend available for downgrade".to_string(),
+                        ),
                         progress_fraction: 1.0,
                         log_message: "No backend available for downgrade".to_string(),
                     })
@@ -966,34 +982,36 @@ impl Store {
             for b in enabled_backends {
                 let (b_tx, mut b_rx) = mpsc::channel(100);
                 let b_clone = b.clone();
-                let join_h = tokio::spawn(async move {
-                    b_clone.update_all(b_tx).await
-                });
+                let join_h = tokio::spawn(async move { b_clone.update_all(b_tx).await });
 
                 while let Some(evt) = b_rx.recv().await {
                     match evt.step {
                         TransactionStep::Completed => {
-                            let _ = tx.send(TransactionEvent {
-                                step: TransactionStep::ApplyingChanges {
-                                    package: b.name().to_string(),
-                                    index: 1,
-                                    total: 1,
-                                },
-                                progress_fraction: evt.progress_fraction,
-                                log_message: evt.log_message,
-                            }).await;
+                            let _ = tx
+                                .send(TransactionEvent {
+                                    step: TransactionStep::ApplyingChanges {
+                                        package: b.name().to_string(),
+                                        index: 1,
+                                        total: 1,
+                                    },
+                                    progress_fraction: evt.progress_fraction,
+                                    log_message: evt.log_message,
+                                })
+                                .await;
                         }
                         TransactionStep::Failed(ref msg) => {
                             errors.push(format!("{}: {}", b.name(), msg));
-                            let _ = tx.send(TransactionEvent {
-                                step: TransactionStep::ApplyingChanges {
-                                    package: b.name().to_string(),
-                                    index: 1,
-                                    total: 1,
-                                },
-                                progress_fraction: evt.progress_fraction,
-                                log_message: format!("Error in {}: {}", b.name(), msg),
-                            }).await;
+                            let _ = tx
+                                .send(TransactionEvent {
+                                    step: TransactionStep::ApplyingChanges {
+                                        package: b.name().to_string(),
+                                        index: 1,
+                                        total: 1,
+                                    },
+                                    progress_fraction: evt.progress_fraction,
+                                    log_message: format!("Error in {}: {}", b.name(), msg),
+                                })
+                                .await;
                         }
                         _ => {
                             let _ = tx.send(evt).await;
@@ -1033,7 +1051,10 @@ impl Store {
                     .send(TransactionEvent {
                         step: TransactionStep::Failed(errors.join("; ")),
                         progress_fraction: 1.0,
-                        log_message: format!("Updates completed with errors: {}", errors.join("; ")),
+                        log_message: format!(
+                            "Updates completed with errors: {}",
+                            errors.join("; ")
+                        ),
                     })
                     .await;
             }
@@ -1066,9 +1087,7 @@ impl Store {
             for b in enabled_backends {
                 let (b_tx, mut b_rx) = mpsc::channel(100);
                 let b_clone = b.clone();
-                let join_h = tokio::spawn(async move {
-                    b_clone.refresh_databases(b_tx).await
-                });
+                let join_h = tokio::spawn(async move { b_clone.refresh_databases(b_tx).await });
 
                 while let Some(evt) = b_rx.recv().await {
                     let _ = tx.send(evt).await;
@@ -1105,7 +1124,10 @@ impl Store {
                     .send(TransactionEvent {
                         step: TransactionStep::Failed(errors.join("; ")),
                         progress_fraction: 1.0,
-                        log_message: format!("Database refresh completed with errors: {}", errors.join("; ")),
+                        log_message: format!(
+                            "Database refresh completed with errors: {}",
+                            errors.join("; ")
+                        ),
                     })
                     .await;
             }
@@ -1116,17 +1138,13 @@ impl Store {
 
     /// Executes non-blocking diagnostic probes across the system for Parch Doctor.
     pub async fn run_doctor_diagnostics(&self) -> DoctorReport {
-        let pacnew_task = tokio::task::spawn_blocking(|| {
-            doctor::scan_pacnew_files("/etc")
-        });
+        let pacnew_task = tokio::task::spawn_blocking(|| doctor::scan_pacnew_files("/etc"));
 
-        let lock_task = tokio::task::spawn_blocking(|| {
-            doctor::check_database_lock("/var/lib/pacman/db.lck")
-        });
+        let lock_task =
+            tokio::task::spawn_blocking(|| doctor::check_database_lock("/var/lib/pacman/db.lck"));
 
-        let cache_task = tokio::task::spawn_blocking(|| {
-            doctor::scan_pacman_cache("/var/cache/pacman/pkg", 2)
-        });
+        let cache_task =
+            tokio::task::spawn_blocking(|| doctor::scan_pacman_cache("/var/cache/pacman/pkg", 2));
 
         let alpm = self.alpm_backend.clone();
         let orphan_task = tokio::task::spawn_blocking(move || {
@@ -1137,12 +1155,8 @@ impl Store {
             }
         });
 
-        let (pacnew_res, lock_res, cache_res, orphan_res) = tokio::join!(
-            pacnew_task,
-            lock_task,
-            cache_task,
-            orphan_task,
-        );
+        let (pacnew_res, lock_res, cache_res, orphan_res) =
+            tokio::join!(pacnew_task, lock_task, cache_task, orphan_task,);
 
         DoctorReport {
             pacnew_files: pacnew_res.unwrap_or_default(),
@@ -1161,7 +1175,10 @@ impl Store {
         if !lock_info.is_stale {
             return Err(PastorError::BackendError {
                 backend: "doctor".to_string(),
-                message: format!("Cannot remove database lock: actively held by process {}", lock_info.process_name.unwrap_or_default()),
+                message: format!(
+                    "Cannot remove database lock: actively held by process {}",
+                    lock_info.process_name.unwrap_or_default()
+                ),
             });
         }
 
@@ -1179,7 +1196,9 @@ impl Store {
             } else {
                 Err(PastorError::BackendError {
                     backend: "doctor".to_string(),
-                    message: "Failed to remove database lock: authorization denied or command failed".to_string(),
+                    message:
+                        "Failed to remove database lock: authorization denied or command failed"
+                            .to_string(),
                 })
             }
         })
@@ -1203,7 +1222,12 @@ impl Store {
         tokio::task::spawn_blocking(move || {
             if overwrite {
                 let status = std::process::Command::new("pkexec")
-                    .args(["mv", "-f", cand.to_str().unwrap_or(""), orig.to_str().unwrap_or("")])
+                    .args([
+                        "mv",
+                        "-f",
+                        cand.to_str().unwrap_or(""),
+                        orig.to_str().unwrap_or(""),
+                    ])
                     .status()
                     .map_err(|e| PastorError::BackendError {
                         backend: "doctor".to_string(),
@@ -1251,10 +1275,9 @@ impl Store {
             if let Ok(status) = std::process::Command::new("pkexec")
                 .args(["paccache", &keep_arg])
                 .status()
+                && status.success()
             {
-                if status.success() {
-                    return Ok(reclaimable_bytes);
-                }
+                return Ok(reclaimable_bytes);
             }
 
             let info = doctor::scan_pacman_cache("/var/cache/pacman/pkg", keep);
@@ -1377,10 +1400,7 @@ impl Store {
         pkg_name: String,
     ) -> Receiver<TransactionEvent> {
         let (tx, rx): (Sender<TransactionEvent>, Receiver<TransactionEvent>) = mpsc::channel(100);
-        let id = PackageId::new(
-            pkg_name.clone(),
-            PackageSource::Arch("local".to_string()),
-        );
+        let id = PackageId::new(pkg_name.clone(), PackageSource::Arch("local".to_string()));
         let alpm_opt = self.alpm_backend.clone();
         let active_map = self.active_transactions.clone();
         let broadcaster = self.tx_broadcaster.clone();
@@ -1420,7 +1440,8 @@ impl Store {
 
             let (b_tx, mut b_rx) = mpsc::channel::<TransactionEvent>(100);
             let path_c = pkg_path.clone();
-            let join_h = tokio::spawn(async move { alpm.install_local_package(&path_c, b_tx).await });
+            let join_h =
+                tokio::spawn(async move { alpm.install_local_package(&path_c, b_tx).await });
 
             let mut saw_terminal = false;
             while let Some(evt) = b_rx.recv().await {
@@ -1443,7 +1464,8 @@ impl Store {
                     let _ = broadcaster.send(ActiveTransactionEvent::Completed(id.clone()));
                 } else if let TransactionStep::Failed(ref err) = evt.step {
                     saw_terminal = true;
-                    let _ = broadcaster.send(ActiveTransactionEvent::Failed(id.clone(), err.clone()));
+                    let _ =
+                        broadcaster.send(ActiveTransactionEvent::Failed(id.clone(), err.clone()));
                 }
                 let _ = tx.send(evt).await;
             }
@@ -1454,7 +1476,8 @@ impl Store {
                     if let Ok(mut guard) = active_map.write() {
                         guard.remove(&id);
                     }
-                    let _ = broadcaster.send(ActiveTransactionEvent::Failed(id.clone(), msg.clone()));
+                    let _ =
+                        broadcaster.send(ActiveTransactionEvent::Failed(id.clone(), msg.clone()));
                     let _ = tx
                         .send(TransactionEvent {
                             step: TransactionStep::Failed(msg.clone()),
@@ -1479,6 +1502,12 @@ impl Store {
         });
 
         rx
+    }
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

@@ -43,7 +43,11 @@ pub fn infer_theme_icon(name: &str, groups: &[&str]) -> String {
             _ => {}
         }
     }
-    if name.contains("terminal") || name.contains("term") || name.contains("alacritty") || name.contains("kitty") {
+    if name.contains("terminal")
+        || name.contains("term")
+        || name.contains("alacritty")
+        || name.contains("kitty")
+    {
         "utilities-terminal".to_string()
     } else if name.contains("editor") || name.contains("code") {
         "accessories-text-editor".to_string()
@@ -91,33 +95,37 @@ pub fn build_package(
     let app_meta = catalog.get(&name);
 
     let groups_vec: Vec<&str> = pkg.groups().into_iter().collect();
-    let (display_name, summary, description, icon, categories, screenshots) = if let Some(meta) = app_meta {
-        let desc = meta.description.clone().unwrap_or_else(|| pkg.desc().unwrap_or_default().to_string());
-        let sum = if !meta.summary.is_empty() {
-            meta.summary.clone()
+    let (display_name, summary, description, icon, categories, screenshots) =
+        if let Some(meta) = app_meta {
+            let desc = meta
+                .description
+                .clone()
+                .unwrap_or_else(|| pkg.desc().unwrap_or_default().to_string());
+            let sum = if !meta.summary.is_empty() {
+                meta.summary.clone()
+            } else {
+                pkg.desc().unwrap_or_default().to_string()
+            };
+            (
+                Some(meta.name.clone()),
+                sum,
+                Some(desc),
+                meta.icon.clone(),
+                meta.categories.clone(),
+                meta.screenshots.clone(),
+            )
         } else {
-            pkg.desc().unwrap_or_default().to_string()
+            let icon = PackageIcon::Themed(infer_theme_icon(&name, &groups_vec));
+            let categories = infer_categories(&groups_vec);
+            (
+                None,
+                pkg.desc().unwrap_or_default().to_string(),
+                None,
+                Some(icon),
+                categories,
+                vec![],
+            )
         };
-        (
-            Some(meta.name.clone()),
-            sum,
-            Some(desc),
-            meta.icon.clone(),
-            meta.categories.clone(),
-            meta.screenshots.clone(),
-        )
-    } else {
-        let icon = PackageIcon::Themed(infer_theme_icon(&name, &groups_vec));
-        let categories = infer_categories(&groups_vec);
-        (
-            None,
-            pkg.desc().unwrap_or_default().to_string(),
-            None,
-            Some(icon),
-            categories,
-            vec![],
-        )
-    };
 
     let installed_version = installed_pkg.map(|p| p.version().to_string());
     let state = if let Some(ref inst_ver) = installed_version {
@@ -142,11 +150,7 @@ pub fn build_package(
         None
     };
 
-    let dependencies: Vec<String> = pkg
-        .depends()
-        .iter()
-        .map(|d| d.name().to_string())
-        .collect();
+    let dependencies: Vec<String> = pkg.depends().iter().map(|d| d.name().to_string()).collect();
 
     let license = pkg.licenses().first().map(|l| l.to_string());
     let homepage = pkg.url().map(|u| u.to_string());

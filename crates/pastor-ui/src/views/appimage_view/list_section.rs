@@ -4,8 +4,8 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk4::{gio, glib};
 use pastor_core::{
-    format_size, launch_appimage, list_installed_appimages, tr, uninstall_appimage,
-    update_appimage, AppImageOwner, InstalledAppImage,
+    AppImageOwner, InstalledAppImage, format_size, launch_appimage, list_installed_appimages, tr,
+    uninstall_appimage, update_appimage,
 };
 
 pub fn open_appimage_file_dialog(
@@ -35,10 +35,10 @@ pub fn open_appimage_file_dialog(
         .and_then(|r| r.downcast::<gtk4::Window>().ok());
 
     dialog.open(win.as_ref(), gio::Cancellable::NONE, move |res| {
-        if let Ok(file) = res {
-            if let Some(path) = file.path() {
-                on_picked(path);
-            }
+        if let Ok(file) = res
+            && let Some(path) = file.path()
+        {
+            on_picked(path);
         }
     });
 }

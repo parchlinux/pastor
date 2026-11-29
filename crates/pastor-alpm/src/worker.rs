@@ -1,8 +1,11 @@
-use std::io::Write;
-use alpm::{AnyDownloadEvent, AnyEvent, AnyQuestion, DownloadEvent, DownloadResult, LogLevel, Progress, TransFlag};
+use alpm::{
+    AnyDownloadEvent, AnyEvent, AnyQuestion, DownloadEvent, DownloadResult, LogLevel, Progress,
+    TransFlag,
+};
 use alpm_utils::DbListExt;
 use pastor_core::{TransactionEvent, TransactionStep};
 use serde::{Deserialize, Serialize};
+use std::io::Write;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkerEvent {
@@ -61,7 +64,11 @@ fn create_alpm() -> Result<alpm::Alpm, Box<dyn std::error::Error>> {
     // update-desktop-database / update-mime-database never fire and in-app
     // self-updates leave stale MIME caches (breaking xdg-open pastor:// links).
     const SYSTEM_HOOK_DIR: &str = "/usr/share/libalpm/hooks";
-    if !handle.hookdirs().iter().any(|d| d.trim_end_matches('/') == SYSTEM_HOOK_DIR) {
+    if !handle
+        .hookdirs()
+        .iter()
+        .any(|d| d.trim_end_matches('/') == SYSTEM_HOOK_DIR)
+    {
         handle.add_hookdir(SYSTEM_HOOK_DIR)?;
     }
 
@@ -73,24 +80,6 @@ fn create_alpm() -> Result<alpm::Alpm, Box<dyn std::error::Error>> {
     Ok(handle)
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn system_hook_dir_is_configured() {
-        let alpm = super::create_alpm().expect("worker alpm handle should initialize");
-        let dirs: Vec<String> = alpm.hookdirs().iter().map(|d| d.to_string()).collect();
-        let norm = |d: &String| d.trim_end_matches('/').to_string();
-        assert!(
-            dirs.iter().any(|d| norm(d) == "/usr/share/libalpm/hooks"),
-            "system hook dir must be registered so alpm file-triggered hooks run; got {dirs:?}"
-        );
-        assert!(
-            dirs.iter().any(|d| norm(d) == "/etc/pacman.d/hooks"),
-            "pacman.d hooks dir must remain registered; got {dirs:?}"
-        );
-    }
-}
-
 fn setup_callbacks(alpm: &mut alpm::Alpm) {
     use std::time::{Duration, Instant};
 
@@ -98,8 +87,9 @@ fn setup_callbacks(alpm: &mut alpm::Alpm) {
         tracing::debug!("alpm: {}", msg);
     });
 
-    alpm.set_dl_cb(Instant::now(), |filename: &str, event: AnyDownloadEvent, last_time: &mut Instant| {
-        match event.event() {
+    alpm.set_dl_cb(
+        Instant::now(),
+        |filename: &str, event: AnyDownloadEvent, last_time: &mut Instant| match event.event() {
             DownloadEvent::Init(_) => {
                 WorkerEvent {
                     step: "Downloading".to_string(),
@@ -128,78 +118,85 @@ fn setup_callbacks(alpm: &mut alpm::Alpm) {
                 }
                 .emit();
             }
-            DownloadEvent::Completed(c) => {
-                if c.result == DownloadResult::Success {
-                    WorkerEvent {
-                        step: "Downloading".to_string(),
-                        progress_fraction: 1.0,
-                        log_message: format!("Downloaded {}", filename),
-                    }
-                    .emit();
+            DownloadEvent::Completed(c) if c.result == DownloadResult::Success => {
+                WorkerEvent {
+                    step: "Downloading".to_string(),
+                    progress_fraction: 1.0,
+                    log_message: format!("Downloaded {}", filename),
                 }
+                .emit();
             }
             _ => {}
-        }
-    });
+        },
+    );
 
-    alpm.set_progress_cb(Instant::now(), |prog: Progress, pkgname: &str, percent: i32, howmany: usize, current: usize, last_time: &mut Instant| {
-        let now = Instant::now();
-        if percent < 100 && now.duration_since(*last_time) < Duration::from_millis(100) {
-            return;
-        }
-        *last_time = now;
+    alpm.set_progress_cb(
+        Instant::now(),
+        |prog: Progress,
+         pkgname: &str,
+         percent: i32,
+         howmany: usize,
+         current: usize,
+         last_time: &mut Instant| {
+            let now = Instant::now();
+            if percent < 100 && now.duration_since(*last_time) < Duration::from_millis(100) {
+                return;
+            }
+            *last_time = now;
 
-        let frac = (percent as f32 / 100.0).min(0.99);
-        let step_name = match prog {
-            Progress::AddStart | Progress::UpgradeStart => "Installing",
-            Progress::DowngradeStart => "Downgrading",
-            Progress::ReinstallStart => "Reinstalling",
-            Progress::RemoveStart => "Removing",
-            Progress::ConflictsStart => "Checking conflicts",
-            Progress::DiskspaceStart => "Checking disk space",
-            Progress::IntegrityStart => "Checking integrity",
-            Progress::LoadStart => "Loading packages",
-            Progress::KeyringStart => "Checking keyring",
-        };
-        WorkerEvent {
-            step: "ApplyingChanges".to_string(),
-            progress_fraction: frac,
-            log_message: format!("{}: {} ({}%, {}/{})", step_name, pkgname, percent, current, howmany),
-        }
-        .emit();
-    });
+            let frac = (percent as f32 / 100.0).min(0.99);
+            let step_name = match prog {
+                Progress::AddStart | Progress::UpgradeStart => "Installing",
+                Progress::DowngradeStart => "Downgrading",
+                Progress::ReinstallStart => "Reinstalling",
+                Progress::RemoveStart => "Removing",
+                Progress::ConflictsStart => "Checking conflicts",
+                Progress::DiskspaceStart => "Checking disk space",
+                Progress::IntegrityStart => "Checking integrity",
+                Progress::LoadStart => "Loading packages",
+                Progress::KeyringStart => "Checking keyring",
+            };
+            WorkerEvent {
+                step: "ApplyingChanges".to_string(),
+                progress_fraction: frac,
+                log_message: format!(
+                    "{}: {} ({}%, {}/{})",
+                    step_name, pkgname, percent, current, howmany
+                ),
+            }
+            .emit();
+        },
+    );
 
     alpm.set_event_cb((), |_event: AnyEvent, _| {});
 
-    alpm.set_question_cb((), |question: AnyQuestion, _| {
-        match question.question() {
-            alpm::Question::SelectProvider(mut q) => {
-                q.set_index(0);
-            }
-            alpm::Question::InstallIgnorepkg(mut q) => {
-                q.set_install(true);
-            }
-            alpm::Question::Replace(q) => {
-                q.set_replace(true);
-            }
-            alpm::Question::Conflict(mut q) => {
-                q.set_remove(true);
-            }
-            alpm::Question::RemovePkgs(mut q) => {
-                q.set_skip(false);
-            }
-            _ => {}
+    alpm.set_question_cb((), |question: AnyQuestion, _| match question.question() {
+        alpm::Question::SelectProvider(mut q) => {
+            q.set_index(0);
         }
+        alpm::Question::InstallIgnorepkg(mut q) => {
+            q.set_install(true);
+        }
+        alpm::Question::Replace(q) => {
+            q.set_replace(true);
+        }
+        alpm::Question::Conflict(mut q) => {
+            q.set_remove(true);
+        }
+        alpm::Question::RemovePkgs(mut q) => {
+            q.set_skip(false);
+        }
+        _ => {}
     });
 }
 
 fn find_sync_pkg<'a>(alpm: &'a alpm::Alpm, target: &str) -> Result<&'a alpm::Package, String> {
     if let Some((repo, name)) = target.split_once('/') {
         for db in alpm.syncdbs() {
-            if db.name() == repo {
-                if let Ok(pkg) = db.pkg(name) {
-                    return Ok(pkg);
-                }
+            if db.name() == repo
+                && let Ok(pkg) = db.pkg(name)
+            {
+                return Ok(pkg);
             }
         }
     }
@@ -210,7 +207,7 @@ fn find_sync_pkg<'a>(alpm: &'a alpm::Alpm, target: &str) -> Result<&'a alpm::Pac
         return Ok(pkg);
     }
     let base_name = target
-        .split(|c| c == '>' || c == '<' || c == '=' || c == ':')
+        .split(['>', '<', '=', ':'])
         .next()
         .unwrap_or(target)
         .trim();
@@ -259,7 +256,8 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             WorkerEvent {
                 step: "SyncingDatabase".to_string(),
                 progress_fraction: 0.1,
-                log_message: "Synchronizing remote package databases (force refresh -Syy)...".to_string(),
+                log_message: "Synchronizing remote package databases (force refresh -Syy)..."
+                    .to_string(),
             }
             .emit();
 
@@ -294,7 +292,10 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             WorkerEvent {
                 step: "CheckingDependencies".to_string(),
                 progress_fraction: 0.1,
-                log_message: format!("Initializing native ALPM transaction for {} package(s)...", targets.len()),
+                log_message: format!(
+                    "Initializing native ALPM transaction for {} package(s)...",
+                    targets.len()
+                ),
             }
             .emit();
 
@@ -376,7 +377,10 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             WorkerEvent {
                 step: "Completed".to_string(),
                 progress_fraction: 1.0,
-                log_message: format!("Successfully installed {} dependency/dependencies", targets.len()),
+                log_message: format!(
+                    "Successfully installed {} dependency/dependencies",
+                    targets.len()
+                ),
             }
             .emit();
         }
@@ -459,7 +463,11 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             }
             let pkg_path = &targets[0];
             let is_install = action == "install-file";
-            let op_desc = if is_install { "Installing package" } else { "Preparing downgrade" };
+            let op_desc = if is_install {
+                "Installing package"
+            } else {
+                "Preparing downgrade"
+            };
             WorkerEvent {
                 step: "ApplyingChanges".to_string(),
                 progress_fraction: 0.1,
@@ -472,12 +480,17 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             let run_res: Result<(), String> = (|| {
                 let p = std::path::Path::new(pkg_path);
                 if !p.is_file() {
-                    return Err(format!("Package file does not exist or is not a regular file: {}", pkg_path));
+                    return Err(format!(
+                        "Package file does not exist or is not a regular file: {}",
+                        pkg_path
+                    ));
                 }
                 let path_bytes = pkg_path.as_bytes();
                 // SEC-002 & AUR-FIX: Pass full = true so ALPM reads all filelists and install scripts;
                 // use PACKAGE_OPTIONAL so packages with signatures are verified while locally built packages succeed.
-                let loaded_pkg = alpm.pkg_load(path_bytes, true, alpm::SigLevel::PACKAGE_OPTIONAL).map_err(|e| e.to_string())?;
+                let loaded_pkg = alpm
+                    .pkg_load(path_bytes, true, alpm::SigLevel::PACKAGE_OPTIONAL)
+                    .map_err(|e| e.to_string())?;
                 alpm.trans_add_pkg(loaded_pkg).map_err(|e| e.to_string())?;
                 alpm.trans_prepare().map_err(|e| e.to_string())?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
@@ -506,4 +519,22 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn system_hook_dir_is_configured() {
+        let alpm = super::create_alpm().expect("worker alpm handle should initialize");
+        let dirs: Vec<String> = alpm.hookdirs().iter().map(|d| d.to_string()).collect();
+        let norm = |d: &String| d.trim_end_matches('/').to_string();
+        assert!(
+            dirs.iter().any(|d| norm(d) == "/usr/share/libalpm/hooks"),
+            "system hook dir must be registered so alpm file-triggered hooks run; got {dirs:?}"
+        );
+        assert!(
+            dirs.iter().any(|d| norm(d) == "/etc/pacman.d/hooks"),
+            "pacman.d hooks dir must remain registered; got {dirs:?}"
+        );
+    }
 }

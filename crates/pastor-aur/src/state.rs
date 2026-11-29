@@ -1,9 +1,5 @@
-use std::{
-    collections::HashMap,
-    fs,
-    path::PathBuf,
-};
 use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, fs, path::PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AurPackageRecord {
@@ -48,14 +44,19 @@ impl AurStateStore {
         let path = Self::default_path();
         if path.is_file() {
             match fs::read_to_string(&path) {
-                Ok(content) => match serde_json::from_str::<Self>(&content) {
-                    Ok(store) => return store,
-                    Err(e) => {
-                        tracing::warn!("Failed to parse AUR state at {:?}: {e}; saving backup before reset", path);
-                        let backup = path.with_extension(format!("corrupted.{}.bak", chrono::Utc::now().timestamp()));
-                        let _ = fs::copy(&path, &backup);
+                Ok(content) => {
+                    match serde_json::from_str::<Self>(&content) {
+                        Ok(store) => return store,
+                        Err(e) => {
+                            tracing::warn!("Failed to parse AUR state at {:?}: {e}; saving backup before reset", path);
+                            let backup = path.with_extension(format!(
+                                "corrupted.{}.bak",
+                                chrono::Utc::now().timestamp()
+                            ));
+                            let _ = fs::copy(&path, &backup);
+                        }
                     }
-                },
+                }
                 Err(e) => {
                     tracing::warn!("Failed to read AUR state at {:?}: {e}", path);
                 }
@@ -69,8 +70,7 @@ impl AurStateStore {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         // CONC-002: Atomic write via temporary file and rename
         let tmp_path = path.with_extension(format!("tmp.{}", std::process::id()));
         fs::write(&tmp_path, json)?;

@@ -6,7 +6,9 @@ use pastor_core::{
 };
 use tokio::sync::mpsc::Sender;
 
-pub fn get_user_syncdb_path(pacman: &pacmanconf::Config) -> Result<std::path::PathBuf, PastorError> {
+pub fn get_user_syncdb_path(
+    pacman: &pacmanconf::Config,
+) -> Result<std::path::PathBuf, PastorError> {
     let cache_dir = pastor_core::pastor_cache_dir().join("syncdb");
     let _ = std::fs::create_dir_all(&cache_dir);
 
@@ -48,14 +50,13 @@ pub fn create_user_alpm(pacman: &pacmanconf::Config) -> Result<alpm::Alpm, Pasto
 }
 
 pub fn create_alpm(pacman: &pacmanconf::Config) -> Result<alpm::Alpm, PastorError> {
-    let mut handle = alpm::Alpm::new(
-        pacman.root_dir.as_str(),
-        pacman.db_path.as_str(),
-    )
-    .map_err(|e| PastorError::BackendError {
-        backend: "alpm".into(),
-        message: format!("Failed to create ALPM handle: {e}"),
-    })?;
+    let mut handle =
+        alpm::Alpm::new(pacman.root_dir.as_str(), pacman.db_path.as_str()).map_err(|e| {
+            PastorError::BackendError {
+                backend: "alpm".into(),
+                message: format!("Failed to create ALPM handle: {e}"),
+            }
+        })?;
 
     alpm_utils::configure_alpm(&mut handle, pacman).map_err(|e| PastorError::BackendError {
         backend: "alpm".into(),
@@ -71,13 +72,13 @@ pub fn create_alpm(pacman: &pacmanconf::Config) -> Result<alpm::Alpm, PastorErro
 
     // On clean installations of Parch before pacman -Syy has run, system sync databases
     // are empty. Fall back to user-syncdb if it contains populated databases.
-    let system_empty = handle.syncdbs().is_empty() || handle.syncdbs().iter().all(|db| db.pkgs().is_empty());
-    if system_empty {
-        if let Ok(user_handle) = create_user_alpm(pacman) {
-            let user_has_pkgs = !user_handle.syncdbs().is_empty() && user_handle.syncdbs().iter().any(|db| !db.pkgs().is_empty());
-            if user_has_pkgs {
-                return Ok(user_handle);
-            }
+    let system_empty =
+        handle.syncdbs().is_empty() || handle.syncdbs().iter().all(|db| db.pkgs().is_empty());
+    if system_empty && let Ok(user_handle) = create_user_alpm(pacman) {
+        let user_has_pkgs = !user_handle.syncdbs().is_empty()
+            && user_handle.syncdbs().iter().any(|db| !db.pkgs().is_empty());
+        if user_has_pkgs {
+            return Ok(user_handle);
         }
     }
 
@@ -89,20 +90,20 @@ pub fn detect_dependencies_internal(
     targets: &[&str],
 ) -> Result<Vec<String>, PastorError> {
     let mut alpm = create_alpm(pacman)?;
-    alpm.trans_init(TransFlag::NO_LOCK).map_err(|e| PastorError::TransactionFailed(format!(
-        "Failed to initialize dependency resolution: {e}"
-    )))?;
+    alpm.trans_init(TransFlag::NO_LOCK).map_err(|e| {
+        PastorError::TransactionFailed(format!("Failed to initialize dependency resolution: {e}"))
+    })?;
 
     let run_res: Result<Vec<String>, String> = (|| {
         for &t in targets {
             let pkg = if let Some((repo, name)) = t.split_once('/') {
                 let mut found = None;
                 for db in alpm.syncdbs() {
-                    if db.name() == repo {
-                        if let Ok(p) = db.pkg(name) {
-                            found = Some(p);
-                            break;
-                        }
+                    if db.name() == repo
+                        && let Ok(p) = db.pkg(name)
+                    {
+                        found = Some(p);
+                        break;
                     }
                 }
                 found.ok_or_else(|| format!("Package '{t}' not found in repo '{repo}'"))?
@@ -128,7 +129,8 @@ pub fn detect_dependencies_internal(
     })();
 
     let _ = alpm.trans_release();
-    run_res.map_err(|e| PastorError::TransactionFailed(format!("Dependency resolution failed: {e}")))
+    run_res
+        .map_err(|e| PastorError::TransactionFailed(format!("Dependency resolution failed: {e}")))
 }
 
 pub fn run_privileged(
@@ -199,13 +201,12 @@ pub fn run_privileged(
             .checked_sub(throttle_window)
             .unwrap_or_else(std::time::Instant::now);
 
-        for line in reader.lines().flatten() {
+        for line in reader.lines().map_while(Result::ok) {
             if let Ok(worker_evt) = serde_json::from_str::<crate::worker::WorkerEvent>(&line) {
                 let evt = worker_evt.to_transaction_event();
                 if matches!(
                     evt.step,
-                    TransactionStep::Downloading { .. }
-                        | TransactionStep::ApplyingChanges { .. }
+                    TransactionStep::Downloading { .. } | TransactionStep::ApplyingChanges { .. }
                 ) {
                     let now = std::time::Instant::now();
                     if now.duration_since(last_forward) < throttle_window {

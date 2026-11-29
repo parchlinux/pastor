@@ -19,7 +19,10 @@ async fn test_mock_search_and_snapper() {
     let pre_id = snapper.create_pre_snapshot("Test Snapshot").await.unwrap();
     assert!(pre_id > 0);
 
-    let post_id = snapper.create_post_snapshot(pre_id, "Test Snapshot").await.unwrap();
+    let post_id = snapper
+        .create_post_snapshot(pre_id, "Test Snapshot")
+        .await
+        .unwrap();
     assert!(post_id > pre_id);
 
     // 3. Test transaction with simulated progress

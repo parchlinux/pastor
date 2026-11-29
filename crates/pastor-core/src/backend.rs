@@ -17,7 +17,10 @@ pub trait PackageBackend: Send + Sync {
 
     /// Retrieve packages belonging to a specific category. Backends supporting
     /// categories should override this method; default returns empty list.
-    async fn get_by_category(&self, _category: PackageCategory) -> Result<Vec<Package>, PastorError> {
+    async fn get_by_category(
+        &self,
+        _category: PackageCategory,
+    ) -> Result<Vec<Package>, PastorError> {
         Ok(vec![])
     }
 
@@ -33,10 +36,10 @@ pub trait PackageBackend: Send + Sync {
     async fn get_packages_batch(&self, ids: &[PackageId]) -> Result<Vec<Package>, PastorError> {
         let mut pkgs = Vec::new();
         for id in ids {
-            if self.handles(id) {
-                if let Ok(Some(pkg)) = self.get_package(id).await {
-                    pkgs.push(pkg);
-                }
+            if self.handles(id)
+                && let Ok(Some(pkg)) = self.get_package(id).await
+            {
+                pkgs.push(pkg);
             }
         }
         Ok(pkgs)
@@ -84,10 +87,7 @@ pub trait PackageBackend: Send + Sync {
     }
 
     /// Update all pending packages managed by this backend in a single batch
-    async fn update_all(
-        &self,
-        progress_tx: Sender<TransactionEvent>,
-    ) -> Result<(), PastorError> {
+    async fn update_all(&self, progress_tx: Sender<TransactionEvent>) -> Result<(), PastorError> {
         let ups = self.updates().await?;
         let mut errs = Vec::new();
         for up in ups {

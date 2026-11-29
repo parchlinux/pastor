@@ -1,7 +1,7 @@
-use std::path::Path;
 use adw::prelude::*;
 use pastor_core::doctor::generate_diff;
 use pastor_core::tr;
+use std::path::Path;
 
 pub fn show_pacnew_diff_dialog(
     parent: &impl IsA<gtk4::Widget>,
@@ -25,10 +25,10 @@ pub fn show_pacnew_diff_dialog(
         .modal(true)
         .build();
 
-    if let Some(root) = parent.root() {
-        if let Ok(w) = root.downcast::<gtk4::Window>() {
-            window.set_transient_for(Some(&w));
-        }
+    if let Some(root) = parent.root()
+        && let Ok(w) = root.downcast::<gtk4::Window>()
+    {
+        window.set_transient_for(Some(&w));
     }
 
     let toolbar_view = adw::ToolbarView::new();
@@ -40,7 +40,9 @@ pub fn show_pacnew_diff_dialog(
     let win_weak = window.downgrade();
     let keep_btn = gtk4::Button::builder()
         .label(tr("Keep Current"))
-        .tooltip_text(tr("Discard the .pacnew template and preserve your existing configuration"))
+        .tooltip_text(tr(
+            "Discard the .pacnew template and preserve your existing configuration",
+        ))
         .css_classes(["flat"])
         .valign(gtk4::Align::Center)
         .build();
@@ -57,7 +59,9 @@ pub fn show_pacnew_diff_dialog(
 
     let replace_btn = gtk4::Button::builder()
         .label(tr("Replace with New"))
-        .tooltip_text(tr("Overwrite the existing file with the new configuration template"))
+        .tooltip_text(tr(
+            "Overwrite the existing file with the new configuration template",
+        ))
         .css_classes(["suggested-action"])
         .valign(gtk4::Align::Center)
         .build();
@@ -150,7 +154,7 @@ pub fn show_pacnew_diff_dialog(
         .build();
     diff_box.append(&diff_sw);
 
-    let diff_page = view_stack.add_titled(&diff_box, Some("changes"), &tr("Changes"));
+    let diff_page = view_stack.add_titled(&diff_box, Some("changes"), tr("Changes"));
     diff_page.set_icon_name(Some("format-text-diff-symbolic"));
 
     // 2. Current File View
@@ -172,7 +176,7 @@ pub fn show_pacnew_diff_dialog(
         .hexpand(true)
         .child(&orig_tv)
         .build();
-    let orig_page = view_stack.add_titled(&orig_sw, Some("current"), &tr("Current File"));
+    let orig_page = view_stack.add_titled(&orig_sw, Some("current"), tr("Current File"));
     orig_page.set_icon_name(Some("document-open-symbolic"));
 
     // 3. New Candidate View
@@ -194,7 +198,7 @@ pub fn show_pacnew_diff_dialog(
         .hexpand(true)
         .child(&cand_tv)
         .build();
-    let cand_page = view_stack.add_titled(&cand_sw, Some("incoming"), &tr("New Template"));
+    let cand_page = view_stack.add_titled(&cand_sw, Some("incoming"), tr("New Template"));
     cand_page.set_icon_name(Some("document-new-symbolic"));
 
     // View Switchers: Top (Desktop) and Bottom Bar (Mobile)
@@ -204,9 +208,7 @@ pub fn show_pacnew_diff_dialog(
         .build();
     header_bar.set_title_widget(Some(&top_switcher));
 
-    let bottom_switcher_bar = adw::ViewSwitcherBar::builder()
-        .stack(&view_stack)
-        .build();
+    let bottom_switcher_bar = adw::ViewSwitcherBar::builder().stack(&view_stack).build();
     toolbar_view.add_bottom_bar(&bottom_switcher_bar);
 
     // Adaptive mobile layout breakpoint (< 540px)

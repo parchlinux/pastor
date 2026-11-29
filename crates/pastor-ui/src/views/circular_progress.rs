@@ -1,7 +1,7 @@
+use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::rc::Rc;
-use gtk4::prelude::*;
 
 #[derive(Clone)]
 pub struct CircularProgress {
@@ -34,7 +34,7 @@ impl CircularProgress {
 
             // 1. Draw background track circle
             cr.set_source_rgba(0.5, 0.5, 0.5, 0.25);
-            let _ = cr.arc(center_x, center_y, radius, 0.0, 2.0 * PI);
+            cr.arc(center_x, center_y, radius, 0.0, 2.0 * PI);
             let _ = cr.stroke();
 
             // 2. Draw active progress arc using theme accent color (VIS-004)
@@ -43,14 +43,18 @@ impl CircularProgress {
                 let ctx = area.style_context();
                 #[allow(deprecated)]
                 let (r, g, b) = if let Some(color) = ctx.lookup_color("accent_color") {
-                    (color.red() as f64, color.green() as f64, color.blue() as f64)
+                    (
+                        color.red() as f64,
+                        color.green() as f64,
+                        color.blue() as f64,
+                    )
                 } else {
                     (0.208, 0.518, 0.894)
                 };
                 cr.set_source_rgba(r, g, b, 1.0);
                 let start_angle = -PI / 2.0;
                 let end_angle = start_angle + (frac.clamp(0.0, 1.0) * 2.0 * PI);
-                let _ = cr.arc(center_x, center_y, radius, start_angle, end_angle);
+                cr.arc(center_x, center_y, radius, start_angle, end_angle);
                 let _ = cr.stroke();
             }
         });

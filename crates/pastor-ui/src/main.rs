@@ -4,6 +4,7 @@ mod icons;
 mod indicator;
 mod models;
 mod notifications;
+mod slots;
 mod styles;
 mod update_checker;
 pub mod uri_handler;
@@ -29,7 +30,10 @@ fn main() -> glib::ExitCode {
             if let Some(val) = args.get(i + 1) {
                 pastor_core::set_language(Some(val));
             }
-        } else if let Some(val) = arg.strip_prefix("--lang=").or_else(|| arg.strip_prefix("--locale=")) {
+        } else if let Some(val) = arg
+            .strip_prefix("--lang=")
+            .or_else(|| arg.strip_prefix("--locale="))
+        {
             pastor_core::set_language(Some(val));
         }
     }

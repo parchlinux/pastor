@@ -1,3 +1,4 @@
+use pastor_core::TxEventReceiver;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -14,9 +15,9 @@ pub fn setup_app_actions(
     window: &adw::ApplicationWindow,
     split_view: &adw::OverlaySplitView,
     store: &Store,
-    navigate_to_view: Rc<dyn Fn(&str, Option<gtk4::Widget>)>,
+    navigate_to_view: crate::slots::NavigateFn,
     go_back: Rc<dyn Fn()>,
-    on_tx_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+    on_tx_start: impl Fn(TxEventReceiver) + 'static + Clone,
 ) {
     // Toggle Sidebar Action (F9)
     let action_toggle_sidebar = gio::SimpleAction::new("toggle-sidebar", None);
@@ -64,12 +65,9 @@ pub fn setup_app_actions(
     let action_snapshots = gio::SimpleAction::new("snapshots", None);
     action_snapshots.connect_activate(move |_, _| {
         let go_back_c = go_back_for_snaps.clone();
-        let snaps_view = create_snapshots_view(
-            s_snapshots.snapshot_backend(),
-            move || {
-                go_back_c();
-            },
-        );
+        let snaps_view = create_snapshots_view(s_snapshots.snapshot_backend(), move || {
+            go_back_c();
+        });
         nav_snapshots("snapshots", Some(snaps_view));
     });
     app.add_action(&action_snapshots);
@@ -101,7 +99,10 @@ pub fn setup_app_actions(
         show_shortcuts_dialog(&w_shortcuts);
     });
     app.add_action(&action_shortcuts);
-    app.set_accels_for_action("app.shortcuts", &["<Primary>question", "<Primary>slash", "<Primary>F1"]);
+    app.set_accels_for_action(
+        "app.shortcuts",
+        &["<Primary>question", "<Primary>slash", "<Primary>F1"],
+    );
 
     // About Dialog Action
     let w_about = window.clone();

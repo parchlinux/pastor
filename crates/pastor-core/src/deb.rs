@@ -48,7 +48,9 @@ impl TempDirGuard {
             std::process::id(),
             chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
         ));
-        fs::create_dir_all(&dir).map_err(|e| PastorError::InvalidOperation(format!("Failed to create temp directory: {e}")))?;
+        fs::create_dir_all(&dir).map_err(|e| {
+            PastorError::InvalidOperation(format!("Failed to create temp directory: {e}"))
+        })?;
         Ok(Self(dir))
     }
 
@@ -68,8 +70,9 @@ fn read_ar_entries(file: &mut File) -> Result<Vec<ArEntry>, PastorError> {
     let mut magic = [0u8; 8];
     file.seek(SeekFrom::Start(0))
         .map_err(|e| PastorError::InvalidOperation(format!("Failed to seek .deb file: {e}")))?;
-    file.read_exact(&mut magic)
-        .map_err(|e| PastorError::InvalidOperation(format!("Invalid .deb archive (too small): {e}")))?;
+    file.read_exact(&mut magic).map_err(|e| {
+        PastorError::InvalidOperation(format!("Invalid .deb archive (too small): {e}"))
+    })?;
 
     if &magic != b"!<arch>\n" {
         return Err(PastorError::InvalidOperation(
@@ -86,8 +89,9 @@ fn read_ar_entries(file: &mut File) -> Result<Vec<ArEntry>, PastorError> {
     let mut pos: u64 = 8;
 
     while pos + 60 <= file_len {
-        file.seek(SeekFrom::Start(pos))
-            .map_err(|e| PastorError::InvalidOperation(format!("Seek error in .deb archive: {e}")))?;
+        file.seek(SeekFrom::Start(pos)).map_err(|e| {
+            PastorError::InvalidOperation(format!("Seek error in .deb archive: {e}"))
+        })?;
         let mut header = [0u8; 60];
         if file.read_exact(&mut header).is_err() {
             break;
@@ -101,7 +105,9 @@ fn read_ar_entries(file: &mut File) -> Result<Vec<ArEntry>, PastorError> {
         let raw_name = String::from_utf8_lossy(&header[0..16]).trim().to_string();
         let size_str = String::from_utf8_lossy(&header[48..58]).trim().to_string();
         let member_size: u64 = size_str.parse().map_err(|_| {
-            PastorError::InvalidOperation(format!("Invalid ar member size for '{raw_name}': '{size_str}'"))
+            PastorError::InvalidOperation(format!(
+                "Invalid ar member size for '{raw_name}': '{size_str}'"
+            ))
         })?;
 
         let mut data_offset = pos + 60;
@@ -109,21 +115,22 @@ fn read_ar_entries(file: &mut File) -> Result<Vec<ArEntry>, PastorError> {
         let mut clean_name = raw_name.trim_end_matches('/').to_string();
 
         // Handle BSD-style extended filename `#1/<len>`
-        if let Some(len_str) = raw_name.strip_prefix("#1/") {
-            if let Ok(name_len) = len_str.trim().parse::<u64>() {
-                if name_len <= member_size {
-                    let mut name_buf = vec![0u8; name_len as usize];
-                    file.read_exact(&mut name_buf).map_err(|e| {
-                        PastorError::InvalidOperation(format!("Failed reading extended ar member name: {e}"))
-                    })?;
-                    clean_name = String::from_utf8_lossy(&name_buf)
-                        .trim_end_matches('\0')
-                        .trim()
-                        .to_string();
-                    data_offset += name_len;
-                    actual_size -= name_len;
-                }
-            }
+        if let Some(len_str) = raw_name.strip_prefix("#1/")
+            && let Ok(name_len) = len_str.trim().parse::<u64>()
+            && name_len <= member_size
+        {
+            let mut name_buf = vec![0u8; name_len as usize];
+            file.read_exact(&mut name_buf).map_err(|e| {
+                PastorError::InvalidOperation(format!(
+                    "Failed reading extended ar member name: {e}"
+                ))
+            })?;
+            clean_name = String::from_utf8_lossy(&name_buf)
+                .trim_end_matches('\0')
+                .trim()
+                .to_string();
+            data_offset += name_len;
+            actual_size -= name_len;
         }
 
         entries.push(ArEntry {
@@ -140,9 +147,14 @@ fn read_ar_entries(file: &mut File) -> Result<Vec<ArEntry>, PastorError> {
     Ok(entries)
 }
 
-fn copy_ar_entry_to_file(src: &mut File, entry: &ArEntry, dest_path: &Path) -> Result<(), PastorError> {
-    src.seek(SeekFrom::Start(entry.offset))
-        .map_err(|e| PastorError::InvalidOperation(format!("Failed to seek ar member '{}': {e}", entry.name)))?;
+fn copy_ar_entry_to_file(
+    src: &mut File,
+    entry: &ArEntry,
+    dest_path: &Path,
+) -> Result<(), PastorError> {
+    src.seek(SeekFrom::Start(entry.offset)).map_err(|e| {
+        PastorError::InvalidOperation(format!("Failed to seek ar member '{}': {e}", entry.name))
+    })?;
     let mut out = File::create(dest_path)
         .map_err(|e| PastorError::InvalidOperation(format!("Failed to create temp file: {e}")))?;
 
@@ -150,9 +162,9 @@ fn copy_ar_entry_to_file(src: &mut File, entry: &ArEntry, dest_path: &Path) -> R
     let mut buf = [0u8; 65536];
     while remaining > 0 {
         let to_read = remaining.min(buf.len() as u64) as usize;
-        let n = src
-            .read(&mut buf[..to_read])
-            .map_err(|e| PastorError::InvalidOperation(format!("Failed reading ar member '{}': {e}", entry.name)))?;
+        let n = src.read(&mut buf[..to_read]).map_err(|e| {
+            PastorError::InvalidOperation(format!("Failed reading ar member '{}': {e}", entry.name))
+        })?;
         if n == 0 {
             break;
         }
@@ -213,7 +225,11 @@ pub fn sanitize_arch_pkgver(deb_version: &str) -> String {
         .collect();
 
     let clean_ver = clean_ver.trim_matches('_');
-    let clean_ver = if clean_ver.is_empty() { "0.1.0" } else { clean_ver };
+    let clean_ver = if clean_ver.is_empty() {
+        "0.1.0"
+    } else {
+        clean_ver
+    };
     format!("{epoch_prefix}{clean_ver}-1")
 }
 
@@ -289,10 +305,7 @@ pub fn inspect_deb(deb_path: &Path) -> Result<DebMetadata, PastorError> {
         )));
     }
 
-    let file_size_bytes = deb_path
-        .metadata()
-        .map(|m| m.len())
-        .unwrap_or(0);
+    let file_size_bytes = deb_path.metadata().map(|m| m.len()).unwrap_or(0);
 
     let mut file = File::open(deb_path)
         .map_err(|e| PastorError::InvalidOperation(format!("Cannot open .deb file: {e}")))?;
@@ -302,20 +315,25 @@ pub fn inspect_deb(deb_path: &Path) -> Result<DebMetadata, PastorError> {
     let control_entry = entries
         .iter()
         .find(|e| e.name.starts_with("control.tar"))
-        .ok_or_else(|| PastorError::InvalidOperation("Missing control.tar inside .deb archive".into()))?;
+        .ok_or_else(|| {
+            PastorError::InvalidOperation("Missing control.tar inside .deb archive".into())
+        })?;
 
     let _data_entry = entries
         .iter()
         .find(|e| e.name.starts_with("data.tar"))
-        .ok_or_else(|| PastorError::InvalidOperation("Missing data.tar inside .deb archive".into()))?;
+        .ok_or_else(|| {
+            PastorError::InvalidOperation("Missing data.tar inside .deb archive".into())
+        })?;
 
     let temp = TempDirGuard::new("deb-inspect")?;
     let control_tar_path = temp.path().join(&control_entry.name);
     copy_ar_entry_to_file(&mut file, control_entry, &control_tar_path)?;
 
     let control_dir = temp.path().join("control");
-    fs::create_dir_all(&control_dir)
-        .map_err(|e| PastorError::InvalidOperation(format!("Failed to create control extract dir: {e}")))?;
+    fs::create_dir_all(&control_dir).map_err(|e| {
+        PastorError::InvalidOperation(format!("Failed to create control extract dir: {e}"))
+    })?;
 
     let extract_status = Command::new("bsdtar")
         .arg("-xf")
@@ -325,7 +343,9 @@ pub fn inspect_deb(deb_path: &Path) -> Result<DebMetadata, PastorError> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .status()
-        .map_err(|e| PastorError::InvalidOperation(format!("Failed to run bsdtar on control archive: {e}")))?;
+        .map_err(|e| {
+            PastorError::InvalidOperation(format!("Failed to run bsdtar on control archive: {e}"))
+        })?;
 
     if !extract_status.success() {
         return Err(PastorError::InvalidOperation(
@@ -334,15 +354,18 @@ pub fn inspect_deb(deb_path: &Path) -> Result<DebMetadata, PastorError> {
     }
 
     let control_file_path = control_dir.join("control");
-    let control_text = fs::read_to_string(&control_file_path)
-        .map_err(|e| PastorError::InvalidOperation(format!("Missing or unreadable 'control' file in .deb: {e}")))?;
+    let control_text = fs::read_to_string(&control_file_path).map_err(|e| {
+        PastorError::InvalidOperation(format!("Missing or unreadable 'control' file in .deb: {e}"))
+    })?;
 
     let fields = parse_control_fields(&control_text);
     let package = fields
         .get("package")
         .cloned()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| PastorError::InvalidOperation("Debian control file is missing 'Package' field".into()))?;
+        .ok_or_else(|| {
+            PastorError::InvalidOperation("Debian control file is missing 'Package' field".into())
+        })?;
 
     let version = fields
         .get("version")
@@ -447,7 +470,9 @@ fn static_deb_to_arch_dep(deb_name: &str) -> Option<&'static str> {
         "libvulkan1" => Some("vulkan-icd-loader"),
         "libcups2" | "libcups2t64" => Some("libcups"),
         "libdbus-1-3" => Some("dbus"),
-        "libatspi2.0-0" | "libatspi2.0-0t64" | "libatk1.0-0" | "libatk-bridge2.0-0" => Some("at-spi2-core"),
+        "libatspi2.0-0" | "libatspi2.0-0t64" | "libatk1.0-0" | "libatk-bridge2.0-0" => {
+            Some("at-spi2-core")
+        }
         "libnotify4" => Some("libnotify"),
         "libsecret-1-0" => Some("libsecret"),
         "libcurl4" | "libcurl4t64" | "libcurl3-gnutls" => Some("curl"),
@@ -530,7 +555,12 @@ fn static_deb_to_arch_dep(deb_name: &str) -> Option<&'static str> {
 /// Debian dependency atom, then returns ordered candidate Arch package names.
 pub fn map_debian_dep_candidates(dep_atom: &str) -> Vec<String> {
     let no_ver = dep_atom.split('(').next().unwrap_or(dep_atom).trim();
-    let base = no_ver.split(':').next().unwrap_or(no_ver).trim().to_lowercase();
+    let base = no_ver
+        .split(':')
+        .next()
+        .unwrap_or(no_ver)
+        .trim()
+        .to_lowercase();
     if base.is_empty() {
         return Vec::new();
     }
@@ -578,7 +608,12 @@ pub fn map_debian_depends_offline(deb_depends: &[String]) -> Vec<String> {
         // Take the first alternative in `a | b` that maps cleanly
         for alt in spec.split('|') {
             let no_ver = alt.split('(').next().unwrap_or(alt).trim();
-            let base = no_ver.split(':').next().unwrap_or(no_ver).trim().to_lowercase();
+            let base = no_ver
+                .split(':')
+                .next()
+                .unwrap_or(no_ver)
+                .trim()
+                .to_lowercase();
             if let Some(mapped) = static_deb_to_arch_dep(&base) {
                 out.insert(mapped.to_string());
                 break;
@@ -606,7 +641,9 @@ pub fn search_candidates_for_deb(meta: &DebMetadata) -> Vec<String> {
     // Common Debian package aliases -> upstream Arch/Flatpak names
     let alias = match raw.as_str() {
         "code" | "code-insiders" => Some("visual-studio-code"),
-        "google-chrome-stable" | "google-chrome-beta" | "google-chrome-unstable" => Some("google-chrome"),
+        "google-chrome-stable" | "google-chrome-beta" | "google-chrome-unstable" => {
+            Some("google-chrome")
+        }
         "microsoft-edge-stable" | "microsoft-edge-beta" => Some("microsoft-edge"),
         "slack-desktop" => Some("slack"),
         "spotify-client" => Some("spotify"),
@@ -634,17 +671,8 @@ pub fn search_candidates_for_deb(meta: &DebMetadata) -> Vec<String> {
 
     // Strip common packaging suffixes
     for suffix in &[
-        "-stable",
-        "-desktop",
-        "-client",
-        "-linux",
-        "-browser",
-        "-bin",
-        "-amd64",
-        "-arm64",
-        "-x86_64",
-        "-ce",
-        "-oss",
+        "-stable", "-desktop", "-client", "-linux", "-browser", "-bin", "-amd64", "-arm64",
+        "-x86_64", "-ce", "-oss",
     ] {
         if let Some(stripped) = raw.strip_suffix(suffix) {
             push_unique(stripped.to_string());
@@ -661,8 +689,9 @@ fn merge_dir_into(src: &Path, dst: &Path) -> Result<(), PastorError> {
         return Ok(());
     }
     // If src itself is a symlink (e.g. /lib -> usr/lib), just remove the symlink
-    let meta = fs::symlink_metadata(src)
-        .map_err(|e| PastorError::InvalidOperation(format!("Stat error during path normalization: {e}")))?;
+    let meta = fs::symlink_metadata(src).map_err(|e| {
+        PastorError::InvalidOperation(format!("Stat error during path normalization: {e}"))
+    })?;
     if meta.file_type().is_symlink() {
         fs::remove_file(src).ok();
         return Ok(());
@@ -671,13 +700,15 @@ fn merge_dir_into(src: &Path, dst: &Path) -> Result<(), PastorError> {
         return Ok(());
     }
 
-    fs::create_dir_all(dst)
-        .map_err(|e| PastorError::InvalidOperation(format!("Failed creating target dir {}: {e}", dst.display())))?;
+    fs::create_dir_all(dst).map_err(|e| {
+        PastorError::InvalidOperation(format!("Failed creating target dir {}: {e}", dst.display()))
+    })?;
 
-    for entry in fs::read_dir(src)
-        .map_err(|e| PastorError::InvalidOperation(format!("Failed reading dir {}: {e}", src.display())))?
-    {
-        let entry = entry.map_err(|e| PastorError::InvalidOperation(format!("Dir entry error: {e}")))?;
+    for entry in fs::read_dir(src).map_err(|e| {
+        PastorError::InvalidOperation(format!("Failed reading dir {}: {e}", src.display()))
+    })? {
+        let entry =
+            entry.map_err(|e| PastorError::InvalidOperation(format!("Dir entry error: {e}")))?;
         let from = entry.path();
         let to = dst.join(entry.file_name());
         let entry_meta = fs::symlink_metadata(&from)
@@ -692,11 +723,13 @@ fn merge_dir_into(src: &Path, dst: &Path) -> Result<(), PastorError> {
             if fs::rename(&from, &to).is_err() {
                 // Cross-device fallback
                 if entry_meta.file_type().is_symlink() {
-                    let target = fs::read_link(&from)
-                        .map_err(|e| PastorError::InvalidOperation(format!("Read symlink failed: {e}")))?;
+                    let target = fs::read_link(&from).map_err(|e| {
+                        PastorError::InvalidOperation(format!("Read symlink failed: {e}"))
+                    })?;
                     #[cfg(unix)]
-                    std::os::unix::fs::symlink(target, &to)
-                        .map_err(|e| PastorError::InvalidOperation(format!("Write symlink failed: {e}")))?;
+                    std::os::unix::fs::symlink(target, &to).map_err(|e| {
+                        PastorError::InvalidOperation(format!("Write symlink failed: {e}"))
+                    })?;
                     let _ = fs::remove_file(&from);
                 } else {
                     fs::copy(&from, &to)
@@ -770,7 +803,9 @@ pub fn convert_deb_to_pkg(
     let data_entry = entries
         .iter()
         .find(|e| e.name.starts_with("data.tar"))
-        .ok_or_else(|| PastorError::InvalidOperation("Missing data.tar inside .deb archive".into()))?;
+        .ok_or_else(|| {
+            PastorError::InvalidOperation("Missing data.tar inside .deb archive".into())
+        })?;
 
     let temp = TempDirGuard::new("deb-convert")?;
     let data_tar_path = temp.path().join(&data_entry.name);
@@ -941,9 +976,15 @@ mod tests {
 
     #[test]
     fn test_sanitize_pkgname_and_pkgver() {
-        assert_eq!(sanitize_arch_pkgname("Google-Chrome-Stable"), "google-chrome-stable");
+        assert_eq!(
+            sanitize_arch_pkgname("Google-Chrome-Stable"),
+            "google-chrome-stable"
+        );
         assert_eq!(sanitize_arch_pkgname("foo_bar+1.0"), "foo_bar+1.0");
-        assert_eq!(sanitize_arch_pkgver("1:1.2.3-4ubuntu1"), "1:1.2.3_4ubuntu1-1");
+        assert_eq!(
+            sanitize_arch_pkgver("1:1.2.3-4ubuntu1"),
+            "1:1.2.3_4ubuntu1-1"
+        );
         assert_eq!(sanitize_arch_pkgver("0.0.75"), "0.0.75-1");
         assert_eq!(sanitize_arch_pkgver("2.4.0~rc1-1"), "2.4.0_rc1_1-1");
         assert_eq!(map_debian_arch("amd64"), "x86_64");
@@ -1008,7 +1049,11 @@ mod tests {
         fs::create_dir_all(data_dir.join("bin")).unwrap();
         fs::create_dir_all(data_dir.join("usr/lib/x86_64-linux-gnu")).unwrap();
         fs::write(data_dir.join("bin/hello-parch"), b"#!/bin/sh\necho hello\n").unwrap();
-        fs::write(data_dir.join("usr/lib/x86_64-linux-gnu/libhello.so"), b"ELF").unwrap();
+        fs::write(
+            data_dir.join("usr/lib/x86_64-linux-gnu/libhello.so"),
+            b"ELF",
+        )
+        .unwrap();
         let data_tar = temp.path().join("data.tar.gz");
         let st2 = Command::new("bsdtar")
             .current_dir(&data_dir)
@@ -1022,7 +1067,11 @@ mod tests {
         let mut deb_file = File::create(&deb_path).unwrap();
         deb_file.write_all(b"!<arch>\n").unwrap();
         write_ar_member(&mut deb_file, "debian-binary", b"2.0\n");
-        write_ar_member(&mut deb_file, "control.tar.gz", &fs::read(&ctrl_tar).unwrap());
+        write_ar_member(
+            &mut deb_file,
+            "control.tar.gz",
+            &fs::read(&ctrl_tar).unwrap(),
+        );
         write_ar_member(&mut deb_file, "data.tar.gz", &fs::read(&data_tar).unwrap());
         drop(deb_file);
 
@@ -1033,7 +1082,10 @@ mod tests {
         assert_eq!(meta.arch_pkgver, "1.2.3_4deb1-1");
         assert_eq!(meta.arch_architecture, "x86_64");
         assert_eq!(meta.description, "Sample greeting app");
-        assert_eq!(meta.long_description.as_deref(), Some("Long multi-line description here."));
+        assert_eq!(
+            meta.long_description.as_deref(),
+            Some("Long multi-line description here.")
+        );
 
         // Convert
         let deps = map_debian_depends_offline(&meta.depends);
