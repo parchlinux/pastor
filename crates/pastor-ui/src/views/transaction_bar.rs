@@ -1,6 +1,5 @@
-
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use adw::prelude::*;
 use gtk4::{glib, pango};
@@ -44,9 +43,7 @@ impl TransactionBar {
             .margin_end(12)
             .build();
 
-        let spinner = gtk4::Spinner::builder()
-            .spinning(true)
-            .build();
+        let spinner = gtk4::Spinner::builder().spinning(true).build();
         top_row.append(&spinner);
 
         let status_label = gtk4::Label::builder()
@@ -71,7 +68,9 @@ impl TransactionBar {
             .tooltip_text(pastor_core::tr("Show native transaction console"))
             .css_classes(["flat", "circular", "trx-expand-btn"])
             .build();
-        expand_btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr("Show native transaction console"))]);
+        expand_btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+            "Show native transaction console",
+        ))]);
         top_row.append(&expand_btn);
 
         let close_btn = gtk4::Button::builder()
@@ -79,7 +78,9 @@ impl TransactionBar {
             .tooltip_text(pastor_core::tr("Dismiss transaction"))
             .css_classes(["flat", "circular", "trx-close-btn"])
             .build();
-        close_btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr("Dismiss transaction"))]);
+        close_btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+            "Dismiss transaction",
+        ))]);
         let container_for_close = container.clone();
         close_btn.connect_clicked(move |_| {
             container_for_close.set_visible(false);
@@ -200,10 +201,12 @@ impl TransactionBar {
         if was_active <= 0 {
             self.log_buffer.set_text("");
             self.progress_bar.set_fraction(0.0);
-            self.status_label.set_text(pastor_core::tr("Transaction starting..."));
+            self.status_label
+                .set_text(pastor_core::tr("Transaction starting..."));
         } else {
             let mut end_iter = self.log_buffer.end_iter();
-            self.log_buffer.insert(&mut end_iter, "\n--- Additional transaction queued ---\n");
+            self.log_buffer
+                .insert(&mut end_iter, "\n--- Additional transaction queued ---\n");
         }
 
         let status_label = self.status_label.clone();
@@ -245,11 +248,11 @@ impl TransactionBar {
                     vadj.set_value(vadj.upper());
 
                     // Bound buffer growth to avoid high memory during huge system upgrades
-                    if log_buffer.line_count() > 1000 {
-                        if let Some(mut cutoff) = log_buffer.iter_at_line(200) {
-                            let mut start = log_buffer.start_iter();
-                            log_buffer.delete(&mut start, &mut cutoff);
-                        }
+                    if log_buffer.line_count() > 1000
+                        && let Some(mut cutoff) = log_buffer.iter_at_line(200)
+                    {
+                        let mut start = log_buffer.start_iter();
+                        log_buffer.delete(&mut start, &mut cutoff);
                     }
                 }
 
@@ -259,7 +262,12 @@ impl TransactionBar {
                     container.add_css_class("transaction-bar-failed");
                 }
 
-                if matches!(evt.step, TransactionStep::Completed | TransactionStep::Cancelled | TransactionStep::Failed(_)) {
+                if matches!(
+                    evt.step,
+                    TransactionStep::Completed
+                        | TransactionStep::Cancelled
+                        | TransactionStep::Failed(_)
+                ) {
                     terminal_hit = true;
                 }
             }

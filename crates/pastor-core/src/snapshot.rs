@@ -19,7 +19,11 @@ pub trait SnapshotBackend: Send + Sync {
     async fn create_pre_snapshot(&self, description: &str) -> Result<u64, PastorError>;
 
     /// Create a post-transaction snapshot paired with the pre-snapshot
-    async fn create_post_snapshot(&self, pre_number: u64, description: &str) -> Result<u64, PastorError>;
+    async fn create_post_snapshot(
+        &self,
+        pre_number: u64,
+        description: &str,
+    ) -> Result<u64, PastorError>;
 
     /// List existing snapshots
     async fn list_snapshots(&self) -> Result<Vec<SnapshotInfo>, PastorError>;
@@ -38,7 +42,11 @@ impl SnapshotBackend for NullSnapshotBackend {
         Ok(0)
     }
 
-    async fn create_post_snapshot(&self, _pre_number: u64, _description: &str) -> Result<u64, PastorError> {
+    async fn create_post_snapshot(
+        &self,
+        _pre_number: u64,
+        _description: &str,
+    ) -> Result<u64, PastorError> {
         Ok(0)
     }
 

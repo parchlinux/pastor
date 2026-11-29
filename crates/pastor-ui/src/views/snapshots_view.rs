@@ -40,7 +40,9 @@ pub fn create_snapshots_view(
     // Snapshots List Group
     let list_group = adw::PreferencesGroup::builder()
         .title(pastor_core::tr("Available System Restore Points"))
-        .description(pastor_core::tr("Snapshots stored on your root Btrfs filesystem subvolume"))
+        .description(pastor_core::tr(
+            "Snapshots stored on your root Btrfs filesystem subvolume",
+        ))
         .build();
 
     let list_box = gtk4::ListBox::builder()
@@ -108,32 +110,45 @@ pub fn create_snapshots_view(
                     let row_for_dialog = row.clone();
                     restore_btn.connect_clicked(move |_| {
                         let dialog = adw::AlertDialog::builder()
-                            .heading(format!("{} #{}?", pastor_core::tr("Restore snapshot"), s_copy.number))
+                            .heading(format!(
+                                "{} #{}?",
+                                pastor_core::tr("Restore snapshot"),
+                                s_copy.number
+                            ))
                             .body(format!(
                                 "\"{}\"\n\n{}: {}.\n{}",
                                 s_copy.description,
                                 pastor_core::tr("This will revert your system to the state at"),
                                 s_copy.date.format("%Y-%m-%d %H:%M UTC"),
-                                pastor_core::tr("Any changes made after this snapshot will be lost.")
+                                pastor_core::tr(
+                                    "Any changes made after this snapshot will be lost."
+                                )
                             ))
                             .build();
 
                         dialog.add_response("cancel", pastor_core::tr("Cancel"));
                         dialog.add_response("restore", pastor_core::tr("Restore System"));
-                        dialog.set_response_appearance("restore", adw::ResponseAppearance::Destructive);
+                        dialog.set_response_appearance(
+                            "restore",
+                            adw::ResponseAppearance::Destructive,
+                        );
                         dialog.set_default_response(Some("cancel"));
                         dialog.set_close_response("cancel");
 
                         let s_num = s_copy.number;
-                        dialog.choose(Some(&row_for_dialog), gtk4::gio::Cancellable::NONE, move |resp| {
-                            if resp == "restore" {
-                                tracing::info!("Executing rollback to snapshot #{}", s_num);
-                                std::process::Command::new("pkexec")
-                                    .args(["snapper", "rollback", &s_num.to_string()])
-                                    .spawn()
-                                    .ok();
-                            }
-                        });
+                        dialog.choose(
+                            Some(&row_for_dialog),
+                            gtk4::gio::Cancellable::NONE,
+                            move |resp| {
+                                if resp == "restore" {
+                                    tracing::info!("Executing rollback to snapshot #{}", s_num);
+                                    std::process::Command::new("pkexec")
+                                        .args(["snapper", "rollback", &s_num.to_string()])
+                                        .spawn()
+                                        .ok();
+                                }
+                            },
+                        );
                     });
 
                     row.add_suffix(&restore_btn);

@@ -76,7 +76,12 @@ fn resolve_icon_path(icon_field: Option<&str>) -> Option<PathBuf> {
         return Some(direct);
     }
     // Check common local icon locations
-    for sub in &["scalable/apps", "256x256/apps", "128x128/apps", "64x64/apps"] {
+    for sub in &[
+        "scalable/apps",
+        "256x256/apps",
+        "128x128/apps",
+        "64x64/apps",
+    ] {
         for ext in &["", ".svg", ".png"] {
             let p = local_icons_dir().join(sub).join(format!("{icon}{ext}"));
             if p.is_file() {
@@ -150,7 +155,11 @@ pub(crate) fn list_installed_appimages_in(
 
             let file_name = dpath.file_name().and_then(|s| s.to_str()).unwrap_or("");
             let owner = if file_name.starts_with("pastor-appimage-")
-                || parsed.raw_fields.get("X-Pastor-Managed").map(|s| s.as_str()) == Some("true")
+                || parsed
+                    .raw_fields
+                    .get("X-Pastor-Managed")
+                    .map(|s| s.as_str())
+                    == Some("true")
             {
                 AppImageOwner::Pastor
             } else if in_apps_dir || install_dir.is_some() {
@@ -218,15 +227,11 @@ pub(crate) fn list_installed_appimages_in(
         }
     }
 
-    results.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    results.sort_by_key(|a| a.name.to_lowercase());
     results
 }
 
-fn copy_extracted_icon_for(
-    appimage_path: &Path,
-    slug: &str,
-    icons_base: &Path,
-) -> Option<PathBuf> {
+fn copy_extracted_icon_for(appimage_path: &Path, slug: &str, icons_base: &Path) -> Option<PathBuf> {
     let (kind, offset) = detect_appimage_payload(appimage_path);
     let tmp = std::env::temp_dir().join(format!("pastor-icon-{}-{}", slug, std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
@@ -275,15 +280,19 @@ pub(crate) fn install_appimage_into(
     icons_dir: &Path,
 ) -> Result<InstalledAppImage, PastorError> {
     let meta = inspect_appimage(src_path)?;
-    fs::create_dir_all(apps_dir)
-        .map_err(|e| PastorError::InvalidOperation(format!("Failed creating ~/Applications: {e}")))?;
+    fs::create_dir_all(apps_dir).map_err(|e| {
+        PastorError::InvalidOperation(format!("Failed creating ~/Applications: {e}"))
+    })?;
     fs::create_dir_all(desktop_dir)
         .map_err(|e| PastorError::InvalidOperation(format!("Failed creating desktop dir: {e}")))?;
 
     let dest_bin = apps_dir.join(format!("{}.AppImage", meta.slug));
     if src_path != dest_bin {
         fs::copy(src_path, &dest_bin).map_err(|e| {
-            PastorError::InvalidOperation(format!("Failed copying AppImage to {}: {e}", dest_bin.display()))
+            PastorError::InvalidOperation(format!(
+                "Failed copying AppImage to {}: {e}",
+                dest_bin.display()
+            ))
         })?;
     }
     ensure_executable(&dest_bin)?;
@@ -316,11 +325,14 @@ pub(crate) fn install_appimage_into(
         desktop_content.push_str(&format!("X-AppImage-Version={v}\n"));
     }
 
-    fs::write(&desktop_path, desktop_content)
-        .map_err(|e| PastorError::InvalidOperation(format!("Failed writing .desktop entry: {e}")))?;
+    fs::write(&desktop_path, desktop_content).map_err(|e| {
+        PastorError::InvalidOperation(format!("Failed writing .desktop entry: {e}"))
+    })?;
 
     refresh_desktop_database();
-    let size = fs::metadata(&dest_bin).map(|m| m.len()).unwrap_or(meta.file_size_bytes);
+    let size = fs::metadata(&dest_bin)
+        .map(|m| m.len())
+        .unwrap_or(meta.file_size_bytes);
 
     Ok(InstalledAppImage {
         name: meta.name,
@@ -357,18 +369,18 @@ pub fn update_appimage(
     let slug = sanitize_slug(&existing.name);
     let new_icon = copy_extracted_icon_for(&existing.exec_path, &slug, &local_icons_dir());
 
-    if let Some(ref dpath) = existing.desktop_path {
-        if let Ok(old_content) = fs::read_to_string(dpath) {
-            let mut updated_lines: Vec<String> = old_content
-                .lines()
-                .filter(|l| !l.starts_with("X-AppImage-Version="))
-                .map(|l| l.to_string())
-                .collect();
-            if let Some(ref v) = meta.version {
-                updated_lines.push(format!("X-AppImage-Version={v}"));
-            }
-            let _ = fs::write(dpath, updated_lines.join("\n") + "\n");
+    if let Some(ref dpath) = existing.desktop_path
+        && let Ok(old_content) = fs::read_to_string(dpath)
+    {
+        let mut updated_lines: Vec<String> = old_content
+            .lines()
+            .filter(|l| !l.starts_with("X-AppImage-Version="))
+            .map(|l| l.to_string())
+            .collect();
+        if let Some(ref v) = meta.version {
+            updated_lines.push(format!("X-AppImage-Version={v}"));
         }
+        let _ = fs::write(dpath, updated_lines.join("\n") + "\n");
     }
 
     refresh_desktop_database();
@@ -391,18 +403,20 @@ pub fn update_appimage(
 
 /// Uninstalls an AppImage (supporting both Pastor-managed and `AppManager`-installed apps).
 pub fn uninstall_appimage(installed: &InstalledAppImage) -> Result<(), PastorError> {
-    if let Some(ref dpath) = installed.desktop_path {
-        if dpath.is_file() {
-            fs::remove_file(dpath).map_err(|e| {
-                PastorError::InvalidOperation(format!("Failed removing desktop file: {e}"))
-            })?;
-        }
+    if let Some(ref dpath) = installed.desktop_path
+        && dpath.is_file()
+    {
+        fs::remove_file(dpath).map_err(|e| {
+            PastorError::InvalidOperation(format!("Failed removing desktop file: {e}"))
+        })?;
     }
 
     if let Some(ref inst_dir) = installed.install_dir {
         if inst_dir.is_dir() {
             fs::remove_dir_all(inst_dir).map_err(|e| {
-                PastorError::InvalidOperation(format!("Failed removing AppManager install dir: {e}"))
+                PastorError::InvalidOperation(format!(
+                    "Failed removing AppManager install dir: {e}"
+                ))
             })?;
         }
     } else if installed.exec_path.is_file() {
@@ -479,9 +493,15 @@ mod tests {
         // List should discover BOTH Pastor and AppManager entries
         let list = list_installed_appimages_in(&apps, &desktop);
         assert_eq!(list.len(), 2);
-        let appmgr_item = list.iter().find(|i| i.name == "Demo AppManager App").unwrap();
+        let appmgr_item = list
+            .iter()
+            .find(|i| i.name == "Demo AppManager App")
+            .unwrap();
         assert_eq!(appmgr_item.owner, AppImageOwner::AppManager);
-        assert_eq!(appmgr_item.install_dir.as_deref(), Some(appmgr_dir.as_path()));
+        assert_eq!(
+            appmgr_item.install_dir.as_deref(),
+            Some(appmgr_dir.as_path())
+        );
 
         // Uninstall AppManager item cleanly
         uninstall_appimage(appmgr_item).unwrap();

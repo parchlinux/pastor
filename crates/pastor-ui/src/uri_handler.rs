@@ -156,7 +156,11 @@ fn parse_apps_web_uri(rest: &str) -> Option<PastorRoute> {
                     if is_valid_identifier(&clean) {
                         return Some(PastorRoute::Install(clean));
                     }
-                } else if k_lower == "app" || k_lower == "pkg" || k_lower == "details" || k_lower == "id" {
+                } else if k_lower == "app"
+                    || k_lower == "pkg"
+                    || k_lower == "details"
+                    || k_lower == "id"
+                {
                     let decoded = url_decode(v);
                     let clean = clean_package_name(&decoded);
                     if is_valid_identifier(&clean) {
@@ -271,10 +275,10 @@ fn sanitize_query(query: &str) -> String {
 
 fn extract_search_param(query_str: &str) -> Option<String> {
     for pair in query_str.split('&') {
-        if let Some((k, v)) = pair.split_once('=') {
-            if k == "q" || k == "query" {
-                return Some(v.to_string());
-            }
+        if let Some((k, v)) = pair.split_once('=')
+            && (k == "q" || k == "query")
+        {
+            return Some(v.to_string());
         }
     }
     None
@@ -345,11 +349,20 @@ mod tests {
     #[test]
     fn test_parse_navigation_routes() {
         assert_eq!(parse_uri("pastor://updates"), Some(PastorRoute::Updates));
-        assert_eq!(parse_uri("pastor://installed"), Some(PastorRoute::Installed));
+        assert_eq!(
+            parse_uri("pastor://installed"),
+            Some(PastorRoute::Installed)
+        );
         assert_eq!(parse_uri("pastor://explore"), Some(PastorRoute::Explore));
         assert_eq!(parse_uri("pastor://settings"), Some(PastorRoute::Settings));
-        assert_eq!(parse_uri("pastor://snapshots"), Some(PastorRoute::Snapshots));
-        assert_eq!(parse_uri("pastor://downgrade"), Some(PastorRoute::Downgrade));
+        assert_eq!(
+            parse_uri("pastor://snapshots"),
+            Some(PastorRoute::Snapshots)
+        );
+        assert_eq!(
+            parse_uri("pastor://downgrade"),
+            Some(PastorRoute::Downgrade)
+        );
     }
 
     #[test]

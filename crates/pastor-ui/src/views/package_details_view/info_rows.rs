@@ -71,8 +71,12 @@ pub fn create_context_bar(pkg: &Package) -> gtk4::Widget {
 
     // 5. Source / Format
     let (src_name, src_icon) = match &pkg.id.source {
-        PackageSource::Parch(pastor_core::ParchRepoType::World) => ("Parch World", "package-x-generic-symbolic"),
-        PackageSource::Parch(pastor_core::ParchRepoType::Void) => ("Parch Void", "package-x-generic-symbolic"),
+        PackageSource::Parch(pastor_core::ParchRepoType::World) => {
+            ("Parch World", "package-x-generic-symbolic")
+        }
+        PackageSource::Parch(pastor_core::ParchRepoType::Void) => {
+            ("Parch Void", "package-x-generic-symbolic")
+        }
         PackageSource::Arch(_) => ("Arch Repo", "package-x-generic-symbolic"),
         PackageSource::Aur => ("AUR", "package-x-generic-symbolic"),
         PackageSource::Flatpak { .. } => ("Flatpak", "package-x-generic-symbolic"),
@@ -186,7 +190,11 @@ pub fn create_about_group(pkg: &Package) -> adw::PreferencesGroup {
 }
 
 pub fn create_whats_new_group(pkg: &Package) -> Option<adw::PreferencesGroup> {
-    let cl_text = pkg.changelog.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+    let cl_text = pkg
+        .changelog
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
 
     let raw_wn_title = if pastor_core::is_persian() {
         format!("تغییرات نسخه {}", pkg.version)
@@ -206,7 +214,9 @@ pub fn create_whats_new_group(pkg: &Package) -> Option<adw::PreferencesGroup> {
     let exp_title = glib::markup_escape_text(&raw_exp_title);
     let expander = adw::ExpanderRow::builder()
         .title(exp_title.as_str())
-        .subtitle(pastor_core::tr("Click to view changelog and update details"))
+        .subtitle(pastor_core::tr(
+            "Click to view changelog and update details",
+        ))
         .expanded(false)
         .build();
     let rel_icon = gtk4::Image::from_icon_name("software-update-available-symbolic");
@@ -240,7 +250,10 @@ pub fn create_specs_group(pkg: &Package) -> adw::PreferencesGroup {
         .title(pastor_core::tr("Details"))
         .build();
 
-    let lic_str = pkg.license.as_deref().unwrap_or(pastor_core::tr("Open Source"));
+    let lic_str = pkg
+        .license
+        .as_deref()
+        .unwrap_or(pastor_core::tr("Open Source"));
     let dl_str = match pkg.size_download {
         Some(sz) => pastor_core::format_size(sz),
         None => "Varies".to_string(),
@@ -252,7 +265,9 @@ pub fn create_specs_group(pkg: &Package) -> adw::PreferencesGroup {
 
     let dev_row = create_spec_row(
         pastor_core::tr("Developer"),
-        pkg.maintainer.as_deref().unwrap_or(pastor_core::tr("ParchLinux Contributors")),
+        pkg.maintainer
+            .as_deref()
+            .unwrap_or(pastor_core::tr("ParchLinux Contributors")),
         "avatar-default-symbolic",
     );
     specs_group.add(&dev_row);
@@ -264,18 +279,10 @@ pub fn create_specs_group(pkg: &Package) -> adw::PreferencesGroup {
     );
     specs_group.add(&pkg_row);
 
-    let ver_row = create_spec_row(
-        pastor_core::tr("Version"),
-        &pkg.version,
-        "tag-symbolic",
-    );
+    let ver_row = create_spec_row(pastor_core::tr("Version"), &pkg.version, "tag-symbolic");
     specs_group.add(&ver_row);
 
-    let lic_row = create_spec_row(
-        pastor_core::tr("License"),
-        lic_str,
-        "help-about-symbolic",
-    );
+    let lic_row = create_spec_row(pastor_core::tr("License"), lic_str, "help-about-symbolic");
     specs_group.add(&lic_row);
 
     let source_title = match &pkg.id.source {
@@ -320,11 +327,7 @@ pub fn create_specs_group(pkg: &Package) -> adw::PreferencesGroup {
         PackageSource::Waydroid => "Android Package Container",
         _ => "Native ALPM Package (.pkg.tar.zst)",
     };
-    let format_row = create_spec_row(
-        "Package Format",
-        format_info,
-        "package-x-generic-symbolic",
-    );
+    let format_row = create_spec_row("Package Format", format_info, "package-x-generic-symbolic");
     specs_group.add(&format_row);
 
     let safety_row = create_spec_row(
@@ -335,11 +338,7 @@ pub fn create_specs_group(pkg: &Package) -> adw::PreferencesGroup {
     specs_group.add(&safety_row);
 
     if let Some(ref url) = pkg.homepage {
-        let home_row = create_spec_row(
-            "Project Website",
-            url,
-            "applications-internet-symbolic",
-        );
+        let home_row = create_spec_row("Project Website", url, "applications-internet-symbolic");
 
         let link_btn = gtk4::LinkButton::builder()
             .uri(url)
@@ -389,11 +388,16 @@ pub fn create_dependencies_group(
         .build();
 
     for dep in &pkg.dependencies {
-        let dep_clean = dep.split(|c| c == '<' || c == '>' || c == '=').next().unwrap_or(dep).trim().to_string();
+        let dep_clean = dep
+            .split(['<', '>', '='])
+            .next()
+            .unwrap_or(dep)
+            .trim()
+            .to_string();
         let chip = gtk4::Button::builder()
             .label(&dep_clean)
             .css_classes(["dependency-tag", "flat"])
-            .tooltip_text(&format!("View package details for {dep_clean}"))
+            .tooltip_text(format!("View package details for {dep_clean}"))
             .valign(gtk4::Align::Center)
             .build();
 
@@ -405,10 +409,12 @@ pub fn create_dependencies_group(
             let name_c = name.clone();
             let on_sel_c = on_sel.clone();
             glib::spawn_future_local(async move {
-                if let Ok(results) = s_c.search_raw(&name_c).await {
-                    if let Some(target) = results.into_iter().find(|p| p.name == name_c || p.id.name == name_c) {
-                        on_sel_c(target);
-                    }
+                if let Ok(results) = s_c.search_raw(&name_c).await
+                    && let Some(target) = results
+                        .into_iter()
+                        .find(|p| p.name == name_c || p.id.name == name_c)
+                {
+                    on_sel_c(target);
                 }
             });
         });

@@ -658,10 +658,9 @@ mod tests {
 
     #[test]
     fn test_app_css_parses_cleanly() {
-        if !gtk4::is_initialized_main_thread() {
-            if gtk4::is_initialized() || gtk4::init().is_err() {
-                return;
-            }
+        if !gtk4::is_initialized_main_thread() && (gtk4::is_initialized() || gtk4::init().is_err())
+        {
+            return;
         }
         let provider = gtk4::CssProvider::new();
         provider.load_from_data(APP_CSS);

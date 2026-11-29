@@ -19,7 +19,8 @@ pub struct HeroWidgets {
 impl HeroWidgets {
     pub fn set_narrow(&self, narrow: bool) {
         if narrow {
-            self.identity_row.set_orientation(gtk4::Orientation::Horizontal);
+            self.identity_row
+                .set_orientation(gtk4::Orientation::Horizontal);
             self.identity_row.set_spacing(12);
             self.icon_img.set_pixel_size(64);
             self.icon_container.set_halign(gtk4::Align::Start);
@@ -32,7 +33,8 @@ impl HeroWidgets {
             self.source_switcher_box.set_halign(gtk4::Align::Start);
             self.actions_box.set_halign(gtk4::Align::Start);
         } else {
-            self.identity_row.set_orientation(gtk4::Orientation::Horizontal);
+            self.identity_row
+                .set_orientation(gtk4::Orientation::Horizontal);
             self.identity_row.set_spacing(16);
             self.icon_img.set_pixel_size(80);
             self.icon_container.set_halign(gtk4::Align::Start);
@@ -109,7 +111,10 @@ pub fn create_hero_box(
         .build();
     meta_box.append(&title_label);
 
-    let dev_name = pkg.maintainer.as_deref().unwrap_or("ParchLinux Contributors");
+    let dev_name = pkg
+        .maintainer
+        .as_deref()
+        .unwrap_or("ParchLinux Contributors");
     let lic_str = pkg.license.as_deref().unwrap_or("Open Source");
     let dev_display = if let Some((name, _)) = dev_name.split_once('<') {
         name.trim()
@@ -257,10 +262,10 @@ pub fn create_hero_box(
                 let current_id = current_pkg_clone.id.clone();
                 dropdown_clone.connect_selected_notify(move |dd| {
                     let sel = dd.selected() as usize;
-                    if let Some(target_pkg) = alts_rc.get(sel) {
-                        if target_pkg.id != current_id {
-                            on_sel(target_pkg.clone());
-                        }
+                    if let Some(target_pkg) = alts_rc.get(sel)
+                        && target_pkg.id != current_id
+                    {
+                        on_sel(target_pkg.clone());
                     }
                 });
             } else {
@@ -297,4 +302,3 @@ pub fn create_hero_box(
 
     (widgets, actions_box)
 }
-

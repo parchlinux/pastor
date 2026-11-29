@@ -68,7 +68,11 @@ impl SnapshotBackend for MockSnapshotBackend {
         Ok(next_num)
     }
 
-    async fn create_post_snapshot(&self, pre_number: u64, description: &str) -> Result<u64, PastorError> {
+    async fn create_post_snapshot(
+        &self,
+        pre_number: u64,
+        description: &str,
+    ) -> Result<u64, PastorError> {
         let mut snaps = self.snapshots.lock().unwrap();
         let next_num = snaps.last().map(|s| s.number + 1).unwrap_or(1);
         snaps.push(SnapshotInfo {
@@ -146,7 +150,11 @@ impl PackageBackend for MockPackageBackend {
                 p.name.to_lowercase().contains(&q)
                     || p.display_title().to_lowercase().contains(&q)
                     || p.summary.to_lowercase().contains(&q)
-                    || p.description.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || p.description
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&q)
             })
             .cloned()
             .collect();
@@ -179,7 +187,10 @@ impl PackageBackend for MockPackageBackend {
                     current_version: p.installed_version.clone().unwrap_or_default(),
                     new_version: p.version.clone(),
                     download_size: p.size_download,
-                    changelog: Some(format!("Upgraded to {} with stability improvements.", p.version)),
+                    changelog: Some(format!(
+                        "Upgraded to {} with stability improvements.",
+                        p.version
+                    )),
                 });
             }
         }
@@ -203,7 +214,10 @@ impl PackageBackend for MockPackageBackend {
             .send(TransactionEvent {
                 step: TransactionStep::CreatingSnapshot(format!("Pre-install {}", pkg.name)),
                 progress_fraction: 0.1,
-                log_message: format!("-> Snapper: Creating pre-transaction snapshot for {}...", pkg.name),
+                log_message: format!(
+                    "-> Snapper: Creating pre-transaction snapshot for {}...",
+                    pkg.name
+                ),
             })
             .await;
         let snap_id = self.snapshots.create_pre_snapshot(&pkg.name).await?;
@@ -242,7 +256,10 @@ impl PackageBackend for MockPackageBackend {
                         speed_bps: 8_500_000,
                     },
                     progress_fraction: frac,
-                    log_message: format!("-> Downloading {} ({}/{} bytes)", pkg.name, current, total_bytes),
+                    log_message: format!(
+                        "-> Downloading {} ({}/{} bytes)",
+                        pkg.name, current, total_bytes
+                    ),
                 })
                 .await;
             tokio::time::sleep(Duration::from_millis(120)).await;
@@ -275,7 +292,9 @@ impl PackageBackend for MockPackageBackend {
         // 6. Post hooks & Snapper finalize
         let _ = progress_tx
             .send(TransactionEvent {
-                step: TransactionStep::RunningHooks("Updating desktop database and icon caches".into()),
+                step: TransactionStep::RunningHooks(
+                    "Updating desktop database and icon caches".into(),
+                ),
                 progress_fraction: 0.92,
                 log_message: "-> Running post-transaction triggers...".to_string(),
             })
@@ -286,10 +305,15 @@ impl PackageBackend for MockPackageBackend {
             .send(TransactionEvent {
                 step: TransactionStep::FinalizingSnapshot,
                 progress_fraction: 0.98,
-                log_message: format!("-> Snapper: Creating post-transaction snapshot paired with #{snap_id}"),
+                log_message: format!(
+                    "-> Snapper: Creating post-transaction snapshot paired with #{snap_id}"
+                ),
             })
             .await;
-        let _ = self.snapshots.create_post_snapshot(snap_id, &pkg.name).await?;
+        let _ = self
+            .snapshots
+            .create_post_snapshot(snap_id, &pkg.name)
+            .await?;
         tokio::time::sleep(Duration::from_millis(100)).await;
 
         // Update package state
@@ -328,10 +352,16 @@ impl PackageBackend for MockPackageBackend {
             .send(TransactionEvent {
                 step: TransactionStep::CreatingSnapshot(format!("Pre-remove {}", pkg.name)),
                 progress_fraction: 0.2,
-                log_message: format!("-> Snapper: Creating pre-removal snapshot for {}...", pkg.name),
+                log_message: format!(
+                    "-> Snapper: Creating pre-removal snapshot for {}...",
+                    pkg.name
+                ),
             })
             .await;
-        let snap_id = self.snapshots.create_pre_snapshot(&format!("Remove {}", pkg.name)).await?;
+        let snap_id = self
+            .snapshots
+            .create_pre_snapshot(&format!("Remove {}", pkg.name))
+            .await?;
         tokio::time::sleep(Duration::from_millis(100)).await;
 
         let _ = progress_tx
@@ -354,7 +384,10 @@ impl PackageBackend for MockPackageBackend {
                 log_message: format!("-> Snapper: Post-removal snapshot paired with #{snap_id}"),
             })
             .await;
-        let _ = self.snapshots.create_post_snapshot(snap_id, &format!("Remove {}", pkg.name)).await?;
+        let _ = self
+            .snapshots
+            .create_post_snapshot(snap_id, &format!("Remove {}", pkg.name))
+            .await?;
 
         // Update state
         {
@@ -400,12 +433,20 @@ impl PackageBackend for MockPackageBackend {
 
         let _ = progress_tx
             .send(TransactionEvent {
-                step: TransactionStep::CreatingSnapshot(format!("Pre-downgrade {} to {}", pkg.name, target_version)),
+                step: TransactionStep::CreatingSnapshot(format!(
+                    "Pre-downgrade {} to {}",
+                    pkg.name, target_version
+                )),
                 progress_fraction: 0.2,
-                log_message: format!("-> Snapper: Creating snapshot before downgrade to {target_version}..."),
+                log_message: format!(
+                    "-> Snapper: Creating snapshot before downgrade to {target_version}..."
+                ),
             })
             .await;
-        let snap_id = self.snapshots.create_pre_snapshot(&format!("Downgrade {}", pkg.name)).await?;
+        let snap_id = self
+            .snapshots
+            .create_pre_snapshot(&format!("Downgrade {}", pkg.name))
+            .await?;
         tokio::time::sleep(Duration::from_millis(150)).await;
 
         let _ = progress_tx
@@ -434,7 +475,10 @@ impl PackageBackend for MockPackageBackend {
             .await;
         tokio::time::sleep(Duration::from_millis(150)).await;
 
-        let _ = self.snapshots.create_post_snapshot(snap_id, &format!("Downgrade {}", pkg.name)).await?;
+        let _ = self
+            .snapshots
+            .create_post_snapshot(snap_id, &format!("Downgrade {}", pkg.name))
+            .await?;
 
         {
             let mut pkgs = self.packages.lock().unwrap();
@@ -448,7 +492,10 @@ impl PackageBackend for MockPackageBackend {
             .send(TransactionEvent {
                 step: TransactionStep::Completed,
                 progress_fraction: 1.0,
-                log_message: format!("-> Downgraded {} to {target_version} successfully!", pkg.name),
+                log_message: format!(
+                    "-> Downgraded {} to {target_version} successfully!",
+                    pkg.name
+                ),
             })
             .await;
 
@@ -1126,4 +1173,3 @@ fn get_seed_packages() -> Vec<Package> {
         },
     ]
 }
-

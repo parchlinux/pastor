@@ -5,11 +5,12 @@ pub mod search;
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
     },
 };
 
+use alpm_utils::DbListExt;
 use async_trait::async_trait;
 use pastor_core::{
     backend::PackageBackend,
@@ -17,7 +18,6 @@ use pastor_core::{
     package::{Package, PackageCategory, PackageId, PackageSource, PackageUpdate},
     transaction::{TransactionEvent, TransactionStep},
 };
-use alpm_utils::DbListExt;
 use tokio::sync::mpsc::Sender;
 
 use crate::appstream::AlpmCatalog;
@@ -148,11 +148,12 @@ impl AlpmBackend {
                 continue;
             }
             let base_name = dep_str
-                .split(|c| c == '>' || c == '<' || c == '=' || c == ':')
+                .split(['>', '<', '=', ':'])
                 .next()
                 .unwrap_or(dep_str)
                 .trim();
-            if localdb.pkgs().find_satisfier(base_name).is_some() || localdb.pkg(base_name).is_ok() {
+            if localdb.pkgs().find_satisfier(base_name).is_some() || localdb.pkg(base_name).is_ok()
+            {
                 continue;
             }
 
@@ -270,7 +271,12 @@ impl AlpmBackend {
             (resolved.into_iter().collect(), unresolved)
         })
         .await
-        .unwrap_or_else(|_| (pastor_core::map_debian_depends_offline(deb_depends), Vec::new()))
+        .unwrap_or_else(|_| {
+            (
+                pastor_core::map_debian_depends_offline(deb_depends),
+                Vec::new(),
+            )
+        })
     }
 }
 
@@ -300,7 +306,10 @@ impl PackageBackend for AlpmBackend {
         })?
     }
 
-    async fn get_by_category(&self, category: PackageCategory) -> Result<Vec<Package>, PastorError> {
+    async fn get_by_category(
+        &self,
+        category: PackageCategory,
+    ) -> Result<Vec<Package>, PastorError> {
         let pacman = self.pacman_config.clone();
         let catalog_arc = self.catalog.clone();
 
@@ -382,14 +391,12 @@ impl PackageBackend for AlpmBackend {
     async fn updates(&self) -> Result<Vec<PackageUpdate>, PastorError> {
         let pacman = self.pacman_config.clone();
 
-        tokio::task::spawn_blocking(move || {
-            search::updates(&pacman)
-        })
-        .await
-        .map_err(|e| PastorError::BackendError {
-            backend: "alpm".into(),
-            message: format!("updates task failed: {e}"),
-        })?
+        tokio::task::spawn_blocking(move || search::updates(&pacman))
+            .await
+            .map_err(|e| PastorError::BackendError {
+                backend: "alpm".into(),
+                message: format!("updates task failed: {e}"),
+            })?
     }
 
     async fn install(
@@ -409,11 +416,15 @@ impl PackageBackend for AlpmBackend {
         {
             Ok(Ok(deps)) => deps,
             Ok(Err(e)) => {
-                tracing::warn!("Pre-flight dependency detection warning ({e}); continuing to privileged worker");
+                tracing::warn!(
+                    "Pre-flight dependency detection warning ({e}); continuing to privileged worker"
+                );
                 vec![]
             }
             Err(e) => {
-                tracing::warn!("Pre-flight dependency task join error ({e}); continuing to privileged worker");
+                tracing::warn!(
+                    "Pre-flight dependency task join error ({e}); continuing to privileged worker"
+                );
                 vec![]
             }
         };
@@ -456,32 +467,25 @@ impl PackageBackend for AlpmBackend {
         })?
     }
 
-    async fn update_all(
-        &self,
-        progress_tx: Sender<TransactionEvent>,
-    ) -> Result<(), PastorError> {
-        tokio::task::spawn_blocking(move || {
-            privileged::run_privileged("upgrade", &[], progress_tx)
-        })
-        .await
-        .map_err(|e| PastorError::BackendError {
-            backend: "alpm".into(),
-            message: format!("Upgrade worker join error: {e}"),
-        })?
+    async fn update_all(&self, progress_tx: Sender<TransactionEvent>) -> Result<(), PastorError> {
+        tokio::task::spawn_blocking(move || privileged::run_privileged("upgrade", &[], progress_tx))
+            .await
+            .map_err(|e| PastorError::BackendError {
+                backend: "alpm".into(),
+                message: format!("Upgrade worker join error: {e}"),
+            })?
     }
 
     async fn refresh_databases(
         &self,
         progress_tx: Sender<TransactionEvent>,
     ) -> Result<(), PastorError> {
-        tokio::task::spawn_blocking(move || {
-            privileged::run_privileged("refresh", &[], progress_tx)
-        })
-        .await
-        .map_err(|e| PastorError::BackendError {
-            backend: "alpm".into(),
-            message: format!("Refresh databases worker join error: {e}"),
-        })?
+        tokio::task::spawn_blocking(move || privileged::run_privileged("refresh", &[], progress_tx))
+            .await
+            .map_err(|e| PastorError::BackendError {
+                backend: "alpm".into(),
+                message: format!("Refresh databases worker join error: {e}"),
+            })?
     }
 
     async fn downgrade_versions(&self, id: &PackageId) -> Result<Vec<String>, PastorError> {
@@ -500,14 +504,14 @@ impl PackageBackend for AlpmBackend {
 
             for entry in entries.flatten() {
                 let file_name = entry.file_name().to_string_lossy().to_string();
-                if let Some(rest) = file_name.strip_prefix(&format!("{}-", pkg_name)) {
-                    if let Some(idx) = rest.rfind(".pkg.tar.") {
-                        let ver_arch = &rest[..idx];
-                        if let Some((ver, _arch)) = ver_arch.rsplit_once('-') {
-                            if !versions.contains(&ver.to_string()) {
-                                versions.push(ver.to_string());
-                            }
-                        }
+                if let Some(rest) = file_name.strip_prefix(&format!("{}-", pkg_name))
+                    && let Some(idx) = rest.rfind(".pkg.tar.")
+                {
+                    let ver_arch = &rest[..idx];
+                    if let Some((ver, _arch)) = ver_arch.rsplit_once('-')
+                        && !versions.contains(&ver.to_string())
+                    {
+                        versions.push(ver.to_string());
                     }
                 }
             }
@@ -539,25 +543,27 @@ impl PackageBackend for AlpmBackend {
 
         let pkg_path = tokio::task::spawn_blocking(move || {
             let mut found_path = None;
-            if cache_dir.is_dir() {
-                if let Ok(entries) = std::fs::read_dir(&cache_dir) {
-                    for entry in entries.flatten() {
-                        let fname = entry.file_name().to_string_lossy().to_string();
-                        let prefix = format!("{}-{}-", pkg_name, target_ver);
-                        if fname.starts_with(&prefix) && fname.contains(".pkg.tar.") {
-                            found_path = Some(entry.path());
-                            break;
-                        }
+            if cache_dir.is_dir()
+                && let Ok(entries) = std::fs::read_dir(&cache_dir)
+            {
+                for entry in entries.flatten() {
+                    let fname = entry.file_name().to_string_lossy().to_string();
+                    let prefix = format!("{}-{}-", pkg_name, target_ver);
+                    if fname.starts_with(&prefix) && fname.contains(".pkg.tar.") {
+                        found_path = Some(entry.path());
+                        break;
                     }
                 }
             }
 
-            found_path.ok_or_else(|| PastorError::TransactionFailed(format!(
-                "Cached package file for {} version {} not found in {}",
-                pkg_name,
-                target_ver,
-                cache_dir.display()
-            )))
+            found_path.ok_or_else(|| {
+                PastorError::TransactionFailed(format!(
+                    "Cached package file for {} version {} not found in {}",
+                    pkg_name,
+                    target_ver,
+                    cache_dir.display()
+                ))
+            })
         })
         .await
         .map_err(|e| PastorError::BackendError {
@@ -577,10 +583,10 @@ impl PackageBackend for AlpmBackend {
     }
 
     async fn cancel(&self, id: &PackageId) -> Result<(), PastorError> {
-        if let Ok(map) = self.active_cancellations.read() {
-            if let Some(flag) = map.get(id) {
-                flag.store(true, Ordering::Relaxed);
-            }
+        if let Ok(map) = self.active_cancellations.read()
+            && let Some(flag) = map.get(id)
+        {
+            flag.store(true, Ordering::Relaxed);
         }
         Ok(())
     }

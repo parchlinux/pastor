@@ -63,7 +63,10 @@ pub fn build_share_options(pkg: &Package, flatpak_id: Option<&str>) -> Vec<Share
             options.push(ShareOption {
                 title: format!("Arch Linux [{repo}]"),
                 description: pastor_core::tr("Official Arch repository package").to_string(),
-                url: format!("https://archlinux.org/packages/{}/x86_64/{}/", repo, pkg.name),
+                url: format!(
+                    "https://archlinux.org/packages/{}/x86_64/{}/",
+                    repo, pkg.name
+                ),
                 icon_name: "applications-system-symbolic",
             });
         }
@@ -208,14 +211,16 @@ pub fn show_share_dialog(parent: &impl IsA<gtk4::Widget>, pkg: &Package, store: 
         .build();
 
     let title_lbl = gtk4::Label::builder()
-        .label(&format!("Share {}", pkg.display_title()))
+        .label(format!("Share {}", pkg.display_title()))
         .css_classes(["title-3"])
         .halign(gtk4::Align::Center)
         .build();
     app_header.append(&title_lbl);
 
     let subtitle_lbl = gtk4::Label::builder()
-        .label(pastor_core::tr("Choose a link below to copy or open in browser"))
+        .label(pastor_core::tr(
+            "Choose a link below to copy or open in browser",
+        ))
         .css_classes(["caption", "dim-label"])
         .halign(gtk4::Align::Center)
         .build();
@@ -265,7 +270,9 @@ pub fn create_share_button(pkg: &Package, store: &Store) -> gtk4::Button {
         .css_classes(["flat", "circular"])
         .valign(gtk4::Align::Center)
         .build();
-    btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr("Share application"))]);
+    btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+        "Share application",
+    ))]);
 
     let pkg_c = pkg.clone();
     let store_c = store.clone();
@@ -316,10 +323,22 @@ mod tests {
         );
         let opts = build_share_options(&pkg, None);
 
-        assert!(opts.iter().any(|o| o.url == "https://apps.parchlinux.com/pkg/org.mozilla.firefox"));
-        assert!(opts.iter().any(|o| o.url == "https://flathub.org/apps/org.mozilla.firefox"));
-        assert!(opts.iter().any(|o| o.url == "https://www.mozilla.org/firefox"));
-        assert!(opts.iter().any(|o| o.url == "appstream://org.mozilla.firefox"));
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "https://apps.parchlinux.com/pkg/org.mozilla.firefox")
+        );
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "https://flathub.org/apps/org.mozilla.firefox")
+        );
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "https://www.mozilla.org/firefox")
+        );
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "appstream://org.mozilla.firefox")
+        );
     }
 
     #[test]
@@ -331,10 +350,22 @@ mod tests {
         );
         let opts = build_share_options(&pkg, Some("org.mozilla.firefox"));
 
-        assert!(opts.iter().any(|o| o.url == "https://apps.parchlinux.com/pkg/firefox"));
-        assert!(opts.iter().any(|o| o.url == "https://flathub.org/apps/org.mozilla.firefox"));
-        assert!(opts.iter().any(|o| o.url == "https://archlinux.org/packages/extra/x86_64/firefox/"));
-        assert!(opts.iter().any(|o| o.url == "appstream://org.mozilla.firefox"));
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "https://apps.parchlinux.com/pkg/firefox")
+        );
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "https://flathub.org/apps/org.mozilla.firefox")
+        );
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "https://archlinux.org/packages/extra/x86_64/firefox/")
+        );
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "appstream://org.mozilla.firefox")
+        );
     }
 
     #[test]
@@ -346,8 +377,17 @@ mod tests {
         );
         let opts = build_share_options(&pkg, None);
 
-        assert!(opts.iter().any(|o| o.url == "https://aur.archlinux.org/packages/visual-studio-code-bin"));
-        assert!(opts.iter().any(|o| o.url == "https://code.visualstudio.com"));
-        assert!(opts.iter().any(|o| o.url == "appstream://visual-studio-code-bin"));
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "https://aur.archlinux.org/packages/visual-studio-code-bin")
+        );
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "https://code.visualstudio.com")
+        );
+        assert!(
+            opts.iter()
+                .any(|o| o.url == "appstream://visual-studio-code-bin")
+        );
     }
 }

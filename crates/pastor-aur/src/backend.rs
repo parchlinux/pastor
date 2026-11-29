@@ -1,7 +1,5 @@
-use std::collections::HashSet;
-use std::sync::Arc;
-use parking_lot::RwLock;
 use async_trait::async_trait;
+use parking_lot::RwLock;
 use pastor_alpm::AlpmBackend;
 use pastor_core::{
     backend::PackageBackend,
@@ -9,6 +7,8 @@ use pastor_core::{
     package::{Package, PackageId, PackageSource, PackageState, PackageUpdate},
     transaction::{TransactionEvent, TransactionStep},
 };
+use std::collections::HashSet;
+use std::sync::Arc;
 use tokio::sync::mpsc::Sender;
 
 use crate::{
@@ -77,7 +77,9 @@ impl AurBackend {
             findings.extend(HeuristicScanner::scan_file(&inst_file)?);
         }
 
-        let base_commit = store.get_record(package_name).map(|r| r.last_installed_commit.as_str());
+        let base_commit = store
+            .get_record(package_name)
+            .map(|r| r.last_installed_commit.as_str());
         let diff = repo.get_diff(base_commit)?;
 
         let all_deps = extract_dependencies(&repo.repo_dir);
@@ -154,7 +156,7 @@ impl PackageBackend for AurBackend {
         }
 
         let mut stale_packages = Vec::new();
-        for (name, _rec) in &store.packages {
+        for name in store.packages.keys() {
             if !pkg_map.contains_key(name) {
                 if let Some(ver) = self.alpm.get_installed_pkg_version(name) {
                     pkg_map.insert(name.clone(), ver);
@@ -198,7 +200,9 @@ impl PackageBackend for AurBackend {
                     installed_version: Some(ver.clone()),
                     summary: "Foreign / Local package".to_string(),
                     description: None,
-                    icon: Some(pastor_core::package::PackageIcon::Themed("package-x-generic".to_string())),
+                    icon: Some(pastor_core::package::PackageIcon::Themed(
+                        "package-x-generic".to_string(),
+                    )),
                     screenshots: vec![],
                     homepage: None,
                     license: None,
@@ -224,12 +228,12 @@ impl PackageBackend for AurBackend {
         for (name, ver) in foreign_pkgs {
             pkg_map.insert(name, ver);
         }
-        for (name, _rec) in store.packages {
-            if !pkg_map.contains_key(&name) {
-                if let Some(ver) = self.alpm.get_installed_pkg_version(&name) {
-                    pkg_map.insert(name, ver);
-                }
-            }
+        for (name, ver) in store.packages.into_keys().filter_map(|name| {
+            self.alpm
+                .get_installed_pkg_version(&name)
+                .map(|ver| (name, ver))
+        }) {
+            pkg_map.entry(name).or_insert(ver);
         }
 
         if pkg_map.is_empty() {
@@ -257,10 +261,7 @@ impl PackageBackend for AurBackend {
         Ok(updates)
     }
 
-    async fn update_all(
-        &self,
-        progress_tx: Sender<TransactionEvent>,
-    ) -> Result<(), PastorError> {
+    async fn update_all(&self, progress_tx: Sender<TransactionEvent>) -> Result<(), PastorError> {
         let ups = self.updates().await?;
         let total = ups.len();
         let mut errs: Vec<String> = Vec::new();
@@ -273,7 +274,12 @@ impl PackageBackend for AurBackend {
                         total,
                     },
                     progress_fraction: (idx as f32) / (total as f32),
-                    log_message: format!("Updating AUR package {} ({}/{})", up.id.name, idx + 1, total),
+                    log_message: format!(
+                        "Updating AUR package {} ({}/{})",
+                        up.id.name,
+                        idx + 1,
+                        total
+                    ),
                 })
                 .await;
 
@@ -304,7 +310,10 @@ impl PackageBackend for AurBackend {
                 .send(TransactionEvent {
                     step: TransactionStep::SyncingDatabase,
                     progress_fraction: 0.0,
-                    log_message: format!("[{}] Queued: waiting for active transaction to finish...", pkg_name),
+                    log_message: format!(
+                        "[{}] Queued: waiting for active transaction to finish...",
+                        pkg_name
+                    ),
                 })
                 .await;
         }
@@ -323,7 +332,9 @@ impl PackageBackend for AurBackend {
     ) -> Result<(), PastorError> {
         let pkg_name = id.name.clone();
         let _permit = self.operation_lock.lock().await;
-        self.alpm.remove_package_by_name(&pkg_name, progress_tx).await?;
+        self.alpm
+            .remove_package_by_name(&pkg_name, progress_tx)
+            .await?;
 
         let _ = self.state_store.write().remove_record(&pkg_name);
 
@@ -363,7 +374,8 @@ impl AurBackend {
         id: &'a PackageId,
         progress_tx: Sender<TransactionEvent>,
         visited: &'a mut std::collections::HashSet<String>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), PastorError>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), PastorError>> + Send + 'a>>
+    {
         Box::pin(async move {
             let pkg_name = id.name.clone();
 
@@ -477,7 +489,7 @@ impl AurBackend {
             // 2c. Check if any missing non-sync dependencies exist on the AUR
             for dep in missing_other {
                 let base_name = dep
-                    .split(|c| c == '>' || c == '<' || c == '=' || c == ':')
+                    .split(['>', '<', '=', ':'])
                     .next()
                     .unwrap_or(&dep)
                     .trim();
@@ -490,12 +502,16 @@ impl AurBackend {
                         .send(TransactionEvent {
                             step: TransactionStep::CheckingDependencies,
                             progress_fraction: 0.25,
-                            log_message: format!("[{}] Installing AUR dependency '{}'...", pkg_name, base_name),
+                            log_message: format!(
+                                "[{}] Installing AUR dependency '{}'...",
+                                pkg_name, base_name
+                            ),
                         })
                         .await;
 
                     let dep_id = PackageId::new(base_name, PackageSource::Aur);
-                    self.install_internal(&dep_id, progress_tx.clone(), visited).await?;
+                    self.install_internal(&dep_id, progress_tx.clone(), visited)
+                        .await?;
                 }
             }
 
@@ -515,70 +531,79 @@ impl AurBackend {
                         total: 1,
                     },
                     progress_fraction: 0.35,
-                    log_message: format!("[{}] Building AUR package on host with makepkg...", pkg_name),
+                    log_message: format!(
+                        "[{}] Building AUR package on host with makepkg...",
+                        pkg_name
+                    ),
                 })
                 .await;
 
             let bdir = repo.repo_dir.clone();
-            let compiled_pkg_path = tokio::task::spawn_blocking(move || -> Result<std::path::PathBuf, PastorError> {
-                // Pre-clean any existing .pkg.tar.* files in the build directory to avoid picking up stale builds
-                if let Ok(entries) = std::fs::read_dir(&bdir) {
-                    for entry in entries.flatten() {
-                        let path = entry.path();
-                        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                        if name.contains(".pkg.tar.") {
-                            let _ = std::fs::remove_file(&path);
+            let compiled_pkg_path =
+                tokio::task::spawn_blocking(move || -> Result<std::path::PathBuf, PastorError> {
+                    // Pre-clean any existing .pkg.tar.* files in the build directory to avoid picking up stale builds
+                    if let Ok(entries) = std::fs::read_dir(&bdir) {
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                            if name.contains(".pkg.tar.") {
+                                let _ = std::fs::remove_file(&path);
+                            }
                         }
                     }
-                }
 
-                // Run makepkg -f --noconfirm (deps are now installed by ALPM worker)
-                let output = std::process::Command::new("makepkg")
-                    .current_dir(&bdir)
-                    .args(["-f", "--noconfirm"])
-                    .output()
-                    .map_err(|e| PastorError::BackendError {
-                        backend: "aur".into(),
-                        message: format!("Failed to spawn makepkg: {e}"),
-                    })?;
+                    // Run makepkg -f --noconfirm (deps are now installed by ALPM worker)
+                    let output = std::process::Command::new("makepkg")
+                        .current_dir(&bdir)
+                        .args(["-f", "--noconfirm"])
+                        .output()
+                        .map_err(|e| PastorError::BackendError {
+                            backend: "aur".into(),
+                            message: format!("Failed to spawn makepkg: {e}"),
+                        })?;
 
-                if !output.status.success() {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    let stdout = String::from_utf8_lossy(&output.stdout);
-                    let details = if !stderr.trim().is_empty() {
-                        stderr.trim().to_string()
-                    } else {
-                        stdout.trim().to_string()
-                    };
-                    return Err(PastorError::BackendError {
-                        backend: "aur".into(),
-                        message: format!("makepkg build failed: {details}"),
-                    });
-                }
+                    if !output.status.success() {
+                        let stderr = String::from_utf8_lossy(&output.stderr);
+                        let stdout = String::from_utf8_lossy(&output.stdout);
+                        let details = if !stderr.trim().is_empty() {
+                            stderr.trim().to_string()
+                        } else {
+                            stdout.trim().to_string()
+                        };
+                        return Err(PastorError::BackendError {
+                            backend: "aur".into(),
+                            message: format!("makepkg build failed: {details}"),
+                        });
+                    }
 
-                // Find compiled package artifact, skipping debug packages and picking the newest
-                let mut candidates = Vec::new();
-                if let Ok(entries) = std::fs::read_dir(&bdir) {
-                    for entry in entries.flatten() {
-                        let path = entry.path();
-                        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                        if name.contains(".pkg.tar.") && !name.contains("-debug-") {
-                            candidates.push(path);
+                    // Find compiled package artifact, skipping debug packages and picking the newest
+                    let mut candidates = Vec::new();
+                    if let Ok(entries) = std::fs::read_dir(&bdir) {
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                            if name.contains(".pkg.tar.") && !name.contains("-debug-") {
+                                candidates.push(path);
+                            }
                         }
                     }
-                }
 
-                candidates.sort_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
-                candidates.into_iter().next_back().ok_or_else(|| PastorError::BackendError {
-                    backend: "aur".into(),
-                    message: "No compiled .pkg.tar package artifact found after makepkg build".into(),
+                    candidates.sort_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
+                    candidates
+                        .into_iter()
+                        .next_back()
+                        .ok_or_else(|| PastorError::BackendError {
+                            backend: "aur".into(),
+                            message:
+                                "No compiled .pkg.tar package artifact found after makepkg build"
+                                    .into(),
+                        })
                 })
-            })
-            .await
-            .map_err(|e| PastorError::BackendError {
-                backend: "aur".into(),
-                message: format!("makepkg build task error: {e}"),
-            })??;
+                .await
+                .map_err(|e| PastorError::BackendError {
+                    backend: "aur".into(),
+                    message: format!("makepkg build task error: {e}"),
+                })??;
 
             // 4. Pre-Pacman verification of compiled package hooks
             let _ = ArtifactVerifier::verify_package_install_hook(&compiled_pkg_path)?;
@@ -597,7 +622,10 @@ impl AurBackend {
                         total: 1,
                     },
                     progress_fraction: 0.9,
-                    log_message: format!("[{}] Installing verified package {} with ALPM...", pkg_name, artifact_name),
+                    log_message: format!(
+                        "[{}] Installing verified package {} with ALPM...",
+                        pkg_name, artifact_name
+                    ),
                 })
                 .await;
 
@@ -606,7 +634,10 @@ impl AurBackend {
                 .await?;
 
             // 6. Record successful install in local state
-            let _ = self.state_store.write().record_installed(&pkg_name, &current_commit, maintainer);
+            let _ =
+                self.state_store
+                    .write()
+                    .record_installed(&pkg_name, &current_commit, maintainer);
 
             let _ = progress_tx
                 .send(TransactionEvent {

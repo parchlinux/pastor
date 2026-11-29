@@ -80,10 +80,8 @@ pub fn parse_desktop_entry(content: &str) -> DesktopEntryData {
                         .filter(|s| !s.is_empty())
                         .collect();
                 }
-                "X-Pastor-Managed" | "X-AppImage-Integrate" => {
-                    if val == "true" {
-                        data.appimage_managed = true;
-                    }
+                "X-Pastor-Managed" | "X-AppImage-Integrate" if val == "true" => {
+                    data.appimage_managed = true;
                 }
                 _ => {}
             }
@@ -165,22 +163,23 @@ pub fn detect_appimage_payload(path: &Path) -> (AppImageType, Option<u64>) {
 
     // Check for Type 1 ISO9660 primary volume descriptor at 0x8001
     let mut iso_magic = [0u8; 5];
-    if file.seek(SeekFrom::Start(0x8001)).is_ok() && file.read_exact(&mut iso_magic).is_ok() {
-        if &iso_magic == b"CD001" {
-            return (AppImageType::Type1Iso, None);
-        }
+    if file.seek(SeekFrom::Start(0x8001)).is_ok()
+        && file.read_exact(&mut iso_magic).is_ok()
+        && &iso_magic == b"CD001"
+    {
+        return (AppImageType::Type1Iso, None);
     }
 
     // Scan first 1 MB for `hsqs` fallback
     let mut buf = vec![0u8; 1024 * 1024];
-    if file.seek(SeekFrom::Start(0)).is_ok() {
-        if let Ok(n) = file.read(&mut buf) {
-            if let Some(pos) = buf[..n].windows(4).position(|w| w == b"hsqs") {
-                return (AppImageType::Type2Squashfs, Some(pos as u64));
-            }
-            if let Some(pos) = buf[..n].windows(6).position(|w| w == b"DWARFS") {
-                return (AppImageType::Type2Dwarfs, Some(pos as u64));
-            }
+    if file.seek(SeekFrom::Start(0)).is_ok()
+        && let Ok(n) = file.read(&mut buf)
+    {
+        if let Some(pos) = buf[..n].windows(4).position(|w| w == b"hsqs") {
+            return (AppImageType::Type2Squashfs, Some(pos as u64));
+        }
+        if let Some(pos) = buf[..n].windows(6).position(|w| w == b"DWARFS") {
+            return (AppImageType::Type2Dwarfs, Some(pos as u64));
         }
     }
 
@@ -362,12 +361,10 @@ pub fn inspect_appimage(path: &Path) -> Result<AppImageMetadata, PastorError> {
     let mut desktop_filename = None;
     let mut entry_data = DesktopEntryData::default();
 
-    if extracted {
-        if let Some(df) = find_first_desktop_file(&preview_dir) {
-            desktop_filename = df.file_name().map(|s| s.to_string_lossy().to_string());
-            if let Ok(text) = fs::read_to_string(&df) {
-                entry_data = parse_desktop_entry(&text);
-            }
+    if extracted && let Some(df) = find_first_desktop_file(&preview_dir) {
+        desktop_filename = df.file_name().map(|s| s.to_string_lossy().to_string());
+        if let Ok(text) = fs::read_to_string(&df) {
+            entry_data = parse_desktop_entry(&text);
         }
     }
 
@@ -414,12 +411,18 @@ Exec=obsidian %U
         assert_eq!(parsed.comment.as_deref(), Some("A powerful knowledge base"));
         assert_eq!(parsed.version.as_deref(), Some("1.7.4"));
         assert_eq!(parsed.categories, vec!["Office", "Utility"]);
-        assert_eq!(sanitize_slug("Obsidian Note Taking"), "obsidian-note-taking");
+        assert_eq!(
+            sanitize_slug("Obsidian Note Taking"),
+            "obsidian-note-taking"
+        );
     }
 
     #[test]
     fn test_detect_elf_squashfs_payload() {
-        let tmp = std::env::temp_dir().join(format!("pastor-appimg-test-{}.AppImage", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!(
+            "pastor-appimg-test-{}.AppImage",
+            std::process::id()
+        ));
         let mut f = File::create(&tmp).unwrap();
         // Minimal 64-byte ELF header with e_shoff=64, e_shentsize=64, e_shnum=1 -> end=128
         let mut elf = [0u8; 128];

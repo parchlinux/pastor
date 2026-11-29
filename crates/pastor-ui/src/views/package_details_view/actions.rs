@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
 use gtk4::glib;
-use pastor_core::{Package, PackageSource, PackageState};
+use pastor_core::{Package, PackageSource, PackageState, TxEventReceiver};
 use pastor_store::Store;
 
 use crate::models::{TxMonitor, TxPhase};
@@ -14,19 +14,18 @@ pub fn setup_actions(
     store: &Store,
     monitor: &TxMonitor,
     on_downgrade: impl Fn(String) + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+    on_transaction_start: impl Fn(TxEventReceiver) + 'static + Clone,
 ) {
     let pkg_id = pkg.id.clone();
     let store_clone = store.clone();
     let on_tx_start = on_transaction_start.clone();
     let state = pkg.state;
 
-    let render_actions_holder: Rc<RefCell<Option<Rc<dyn Fn(PackageState)>>>> =
-        Rc::new(RefCell::new(None));
+    let render_actions_holder: crate::slots::PackageStateSlot = Rc::new(RefCell::new(None));
 
     // Live progress widgets (circle + label) and the current verb, populated by
     // render_actions and updated from the shared TxMonitor.
-    let progress_ref: Rc<RefCell<Option<(CircularProgress, gtk4::Label)>>> =
+    let progress_ref: Rc<RefCell<Option<crate::slots::ProgressWidgets>>> =
         Rc::new(RefCell::new(None));
     let verb_ref: Rc<RefCell<String>> = Rc::new(RefCell::new("Installing… ".to_string()));
 
@@ -78,7 +77,7 @@ pub fn setup_actions(
                         .build();
                     let circle = CircularProgress::new(26);
                     let pct_label = gtk4::Label::builder()
-                        .label(&format!("{} 0%", pastor_core::tr("Uninstalling…")))
+                        .label(format!("{} 0%", pastor_core::tr("Uninstalling…")))
                         .css_classes(["caption", "heading"])
                         .valign(gtk4::Align::Center)
                         .build();
@@ -130,7 +129,11 @@ pub fn setup_actions(
                 }
                 PackageState::NotInstalled | PackageState::UpdateAvailable => {
                     let is_update = matches!(current_state, PackageState::UpdateAvailable);
-                    let btn_label = if is_update { pastor_core::tr("Update") } else { pastor_core::tr("Install") };
+                    let btn_label = if is_update {
+                        pastor_core::tr("Update")
+                    } else {
+                        pastor_core::tr("Install")
+                    };
                     let btn_icon = if is_update {
                         crate::icons::update_icon()
                     } else {
@@ -156,9 +159,13 @@ pub fn setup_actions(
                         .build();
 
                     let circle = CircularProgress::new(26);
-                    let initial_verb = if is_update { pastor_core::tr("Updating…") } else { pastor_core::tr("Installing…") };
+                    let initial_verb = if is_update {
+                        pastor_core::tr("Updating…")
+                    } else {
+                        pastor_core::tr("Installing…")
+                    };
                     let pct_label = gtk4::Label::builder()
-                        .label(&format!("{initial_verb} 0%"))
+                        .label(format!("{initial_verb} 0%"))
                         .css_classes(["caption", "heading"])
                         .valign(gtk4::Align::Center)
                         .build();
@@ -209,14 +216,19 @@ pub fn setup_actions(
                                         let p_id_install = p_id.clone();
                                         crate::dialogs::show_aur_review_dialog(
                                             &btn_widget,
-                                            &p_id.name,
-                                            &p_ver,
-                                            &trust,
-                                            &scan_report,
-                                            &diff,
-                                            &missing_deps,
+                                            crate::dialogs::aur_review_dialog::AurReviewContext {
+                                                pkg_name: &p_id.name,
+                                                pkg_version: &p_ver,
+                                                trust: &trust,
+                                                scan_report: &scan_report,
+                                                diff_text: &diff,
+                                                missing_deps: &missing_deps,
+                                            },
                                             move |use_sandbox| {
-                                                s_aur.set_aur_sandbox_enabled(&p_id_install.name, use_sandbox);
+                                                s_aur.set_aur_sandbox_enabled(
+                                                    &p_id_install.name,
+                                                    use_sandbox,
+                                                );
                                                 btn_c.set_visible(false);
                                                 pbox_c.set_visible(true);
                                                 let rx_to_bar = s_aur.install(p_id_install);
@@ -457,11 +469,11 @@ pub fn resolve_app_info(pkg: &Package) -> Option<gtk4::gio::AppInfo> {
         format!("{pkg_clean}.desktop"),
     ];
 
-    if let Some(ref icon) = pkg.icon {
-        if let pastor_core::PackageIcon::Themed(name) = icon {
-            candidates.push(format!("{name}.desktop"));
-            candidates.push(name.clone());
-        }
+    if let Some(ref icon) = pkg.icon
+        && let pastor_core::PackageIcon::Themed(name) = icon
+    {
+        candidates.push(format!("{name}.desktop"));
+        candidates.push(name.clone());
     }
 
     let all_apps = gtk4::gio::AppInfo::all();
@@ -469,10 +481,10 @@ pub fn resolve_app_info(pkg: &Package) -> Option<gtk4::gio::AppInfo> {
     // 1. Match candidates against registered app IDs
     for c in &candidates {
         for app in &all_apps {
-            if let Some(id) = app.id() {
-                if id.eq_ignore_ascii_case(c) {
-                    return Some(app.clone());
-                }
+            if let Some(id) = app.id()
+                && id.eq_ignore_ascii_case(c)
+            {
+                return Some(app.clone());
             }
         }
     }
@@ -517,14 +529,14 @@ pub fn resolve_app_info(pkg: &Package) -> Option<gtk4::gio::AppInfo> {
         return Some(app);
     }
 
-    if pkg_clean != *pkg_name {
-        if let Ok(app) = gtk4::gio::AppInfo::create_from_commandline(
+    if pkg_clean != *pkg_name
+        && let Ok(app) = gtk4::gio::AppInfo::create_from_commandline(
             &pkg_clean,
             None,
             gtk4::gio::AppInfoCreateFlags::NONE,
-        ) {
-            return Some(app);
-        }
+        )
+    {
+        return Some(app);
     }
 
     None
@@ -546,14 +558,16 @@ pub fn launch_package(pkg: &Package) -> Result<(), String> {
         }
     }
 
-    if let Some(app) = resolve_app_info(pkg) {
-        if app.launch(&[], gtk4::gio::AppLaunchContext::NONE).is_ok() {
-            return Ok(());
-        }
+    if let Some(app) = resolve_app_info(pkg)
+        && app.launch(&[], gtk4::gio::AppLaunchContext::NONE).is_ok()
+    {
+        return Ok(());
     }
 
     let pkg_name = &pkg.id.name;
-    Err(format!("Could not find desktop application or binary for {pkg_name}"))
+    Err(format!(
+        "Could not find desktop application or binary for {pkg_name}"
+    ))
 }
 
 #[cfg(test)]
@@ -571,7 +585,9 @@ mod tests {
             installed_version: Some("24.08.0".to_string()),
             summary: "News Feed Reader".to_string(),
             description: None,
-            icon: Some(pastor_core::PackageIcon::Themed("org.kde.akregator".to_string())),
+            icon: Some(pastor_core::PackageIcon::Themed(
+                "org.kde.akregator".to_string(),
+            )),
             screenshots: Vec::new(),
             homepage: None,
             license: None,

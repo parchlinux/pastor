@@ -1,17 +1,20 @@
+use std::rc::Rc;
+
 use adw::prelude::*;
 use gtk4::glib;
-use pastor_core::{Package, PackageCategory, PackageSource};
+use pastor_core::{Package, PackageCategory, PackageSource, TxEventReceiver};
 use pastor_store::Store;
 
 use super::package_row::create_package_row;
 use crate::models::TxMonitor;
+use crate::views::package_list_view::PackageListActions;
 
 pub fn create_explore_view(
     store: Store,
     monitor: TxMonitor,
     on_select: impl Fn(Package) + 'static + Clone,
     on_category_select: impl Fn(PackageCategory) + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+    on_transaction_start: impl Fn(TxEventReceiver) + 'static + Clone,
 ) -> gtk4::Widget {
     let scrolled = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -50,10 +53,7 @@ pub fn create_explore_view(
     carousel_box.append(&indicator);
     content_box.append(&carousel_box);
 
-
-    let scroll_ctrl = gtk4::EventControllerScroll::new(
-        gtk4::EventControllerScrollFlags::BOTH_AXES,
-    );
+    let scroll_ctrl = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::BOTH_AXES);
     let carousel_ctrl = carousel.clone();
     scroll_ctrl.connect_scroll(move |_, dx, dy| {
         let n = carousel_ctrl.n_pages();
@@ -87,7 +87,10 @@ pub fn create_explore_view(
     let on_sel_carousel = on_select.clone();
 
     glib::spawn_future_local(async move {
-        let picks = store_for_carousel.get_curated_picks().await.unwrap_or_default();
+        let picks = store_for_carousel
+            .get_curated_picks()
+            .await
+            .unwrap_or_default();
         let flatpak_picks: Vec<_> = picks
             .into_iter()
             .filter(|p| matches!(p.id.source, PackageSource::Flatpak { .. }))
@@ -103,8 +106,6 @@ pub fn create_explore_view(
         }
     });
 
-
-
     // ----------------------------------------------------
     // APPLICATION SECTIONS
     // ----------------------------------------------------
@@ -116,11 +117,13 @@ pub fn create_explore_view(
         PackageCategory::Featured,
         8,
         false,
-        store.clone(),
-        monitor.clone(),
-        on_select.clone(),
+        PackageListActions {
+            store: store.clone(),
+            monitor: monitor.clone(),
+            on_select: Rc::new(on_select.clone()),
+            on_transaction_start: Rc::new(on_transaction_start.clone()),
+        },
         on_category_select.clone(),
-        on_transaction_start.clone(),
     ));
 
     // 2. Parch Picks
@@ -130,11 +133,13 @@ pub fn create_explore_view(
         PackageCategory::ParchPicks,
         6,
         false,
-        store.clone(),
-        monitor.clone(),
-        on_select.clone(),
+        PackageListActions {
+            store: store.clone(),
+            monitor: monitor.clone(),
+            on_select: Rc::new(on_select.clone()),
+            on_transaction_start: Rc::new(on_transaction_start.clone()),
+        },
         on_category_select.clone(),
-        on_transaction_start.clone(),
     ));
 
     // 3. Internet & Web
@@ -144,11 +149,13 @@ pub fn create_explore_view(
         PackageCategory::Internet,
         6,
         true,
-        store.clone(),
-        monitor.clone(),
-        on_select.clone(),
+        PackageListActions {
+            store: store.clone(),
+            monitor: monitor.clone(),
+            on_select: Rc::new(on_select.clone()),
+            on_transaction_start: Rc::new(on_transaction_start.clone()),
+        },
         on_category_select.clone(),
-        on_transaction_start.clone(),
     ));
 
     // 4. Audio & Video
@@ -158,11 +165,13 @@ pub fn create_explore_view(
         PackageCategory::Multimedia,
         6,
         true,
-        store.clone(),
-        monitor.clone(),
-        on_select.clone(),
+        PackageListActions {
+            store: store.clone(),
+            monitor: monitor.clone(),
+            on_select: Rc::new(on_select.clone()),
+            on_transaction_start: Rc::new(on_transaction_start.clone()),
+        },
         on_category_select.clone(),
-        on_transaction_start.clone(),
     ));
 
     // 5. Productivity & Office
@@ -172,11 +181,13 @@ pub fn create_explore_view(
         PackageCategory::Office,
         6,
         true,
-        store.clone(),
-        monitor.clone(),
-        on_select.clone(),
+        PackageListActions {
+            store: store.clone(),
+            monitor: monitor.clone(),
+            on_select: Rc::new(on_select.clone()),
+            on_transaction_start: Rc::new(on_transaction_start.clone()),
+        },
         on_category_select.clone(),
-        on_transaction_start.clone(),
     ));
 
     // 6. Development Tools
@@ -186,11 +197,13 @@ pub fn create_explore_view(
         PackageCategory::Development,
         6,
         true,
-        store.clone(),
-        monitor.clone(),
-        on_select.clone(),
+        PackageListActions {
+            store: store.clone(),
+            monitor: monitor.clone(),
+            on_select: Rc::new(on_select.clone()),
+            on_transaction_start: Rc::new(on_transaction_start.clone()),
+        },
         on_category_select.clone(),
-        on_transaction_start.clone(),
     ));
 
     scrolled.set_child(Some(&content_box));
@@ -203,12 +216,15 @@ fn create_category_section(
     category: PackageCategory,
     max_items: usize,
     show_see_all: bool,
-    store: Store,
-    monitor: TxMonitor,
-    on_select: impl Fn(Package) + 'static + Clone,
+    actions: PackageListActions,
     on_category_select: impl Fn(PackageCategory) + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
 ) -> gtk4::Widget {
+    let PackageListActions {
+        store,
+        monitor,
+        on_select,
+        on_transaction_start,
+    } = actions;
     let esc_title = glib::markup_escape_text(pastor_core::tr(title));
     let esc_desc = glib::markup_escape_text(pastor_core::tr(description));
     let group = adw::PreferencesGroup::builder()
@@ -410,7 +426,11 @@ fn create_banner_card(
     footer_box.append(&app_meta);
 
     let action_btn = gtk4::Button::builder()
-        .label(if pkg.is_installed() { "Open" } else { "Install" })
+        .label(if pkg.is_installed() {
+            "Open"
+        } else {
+            "Install"
+        })
         .css_classes(["suggested-action", "cascade-get-btn"])
         .valign(gtk4::Align::Center)
         .build();
@@ -522,10 +542,10 @@ fn create_default_hero(
         let s = store.clone();
         let sel = on_select.clone();
         glib::spawn_future_local(async move {
-            if let Ok(pkgs) = s.get_by_category(PackageCategory::ParchPicks).await {
-                if let Some(first) = pkgs.into_iter().next() {
-                    sel(first);
-                }
+            if let Ok(pkgs) = s.get_by_category(PackageCategory::ParchPicks).await
+                && let Some(first) = pkgs.into_iter().next()
+            {
+                sel(first);
             }
         });
     });
@@ -534,4 +554,3 @@ fn create_default_hero(
 
     card.upcast()
 }
-

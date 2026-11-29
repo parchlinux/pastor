@@ -3,15 +3,16 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk4::{gio, glib};
-use pastor_core::{Package, PackageCategory};
+use pastor_core::{Package, PackageCategory, TxEventReceiver};
 use pastor_store::Store;
 
 use crate::models::{TxMonitor, TxPhase};
+use crate::views::PackageListActions;
 use crate::{
     dialogs::show_shortcuts_dialog,
     views::{
-        create_explore_view, create_loading_view, create_package_details_view,
-        create_package_list_view, create_updates_view, TransactionBar,
+        TransactionBar, create_explore_view, create_loading_view, create_package_details_view,
+        create_package_list_view, create_updates_view,
     },
 };
 
@@ -22,7 +23,7 @@ pub mod sidebar;
 
 use actions::setup_app_actions;
 use operations_popover::create_operations_popover;
-use search::setup_search_controller;
+use search::{NavState, setup_search_controller};
 use sidebar::build_sidebar;
 
 #[derive(Clone)]
@@ -90,7 +91,9 @@ impl MainWindow {
             .visible(false)
             .valign(gtk4::Align::Center)
             .build();
-        reveal_sidebar_btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr("Open sidebar"))]);
+        reveal_sidebar_btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+            "Open sidebar",
+        ))]);
         content_header.pack_start(&reveal_sidebar_btn);
 
         // Standard GNOME HeaderBar Back Button
@@ -100,7 +103,9 @@ impl MainWindow {
             .tooltip_text(pastor_core::tr("Back"))
             .visible(false)
             .build();
-        header_back_btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr("Go back"))]);
+        header_back_btn.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+            "Go back",
+        ))]);
         content_header.pack_start(&header_back_btn);
 
         // Dynamic AdwWindowTitle for modern GNOME header
@@ -173,7 +178,11 @@ impl MainWindow {
         ));
         desktop_bp.add_setter(&split_view, "collapsed", Some(&false.into()));
         desktop_bp.add_setter(&split_view, "show-sidebar", Some(&true.into()));
-        desktop_bp.add_setter(&content_header, "centering-policy", Some(&adw::CenteringPolicy::Strict.into()));
+        desktop_bp.add_setter(
+            &content_header,
+            "centering-policy",
+            Some(&adw::CenteringPolicy::Strict.into()),
+        );
         {
             let w = window.clone();
             let bar = transaction_bar.clone();
@@ -217,21 +226,14 @@ impl MainWindow {
         let active_section_sub = Rc::new(RefCell::new("".to_string()));
 
         let sync_title = {
-            let sv = split_view.clone();
             let wt = window_title.clone();
             let cur_t = active_section_title.clone();
             let cur_s = active_section_sub.clone();
             Rc::new(move || {
-                let sidebar_visible = sv.shows_sidebar() && !sv.is_collapsed();
                 let title = cur_t.borrow().clone();
                 let sub = cur_s.borrow().clone();
-                if sidebar_visible {
-                    wt.set_title(&title);
-                    wt.set_subtitle(&sub);
-                } else {
-                    wt.set_title(&title);
-                    wt.set_subtitle(&sub);
-                }
+                wt.set_title(&title);
+                wt.set_subtitle(&sub);
             })
         };
 
@@ -250,8 +252,7 @@ impl MainWindow {
 
         // Holder for the Installed view's in-place data setter (kept alive while
         // the keep-alive "installed" stack child exists).
-        let installed_setter: Rc<RefCell<Option<Rc<dyn Fn(Vec<Package>)>>>> =
-            Rc::new(RefCell::new(None));
+        let installed_setter: crate::slots::PackageVecSlot = Rc::new(RefCell::new(None));
 
         let go_back = {
             let history_rc = nav_history.clone();
@@ -276,11 +277,23 @@ impl MainWindow {
                     }
                     let (t, s) = match prev.as_str() {
                         "explore" => (pastor_core::tr("Explore").to_string(), "".to_string()),
-                        "installed" => (pastor_core::tr("Installed Software").to_string(), "".to_string()),
+                        "installed" => (
+                            pastor_core::tr("Installed Software").to_string(),
+                            "".to_string(),
+                        ),
                         "updates" => (pastor_core::tr("Updates").to_string(), "".to_string()),
-                        "immutable" => (pastor_core::tr("Immutable Base OS").to_string(), "".to_string()),
-                        "snapshots" => (pastor_core::tr("Btrfs Snapshots").to_string(), "".to_string()),
-                        "downgrade" => (pastor_core::tr("Downgrade Tool").to_string(), "".to_string()),
+                        "immutable" => (
+                            pastor_core::tr("Immutable Base OS").to_string(),
+                            "".to_string(),
+                        ),
+                        "snapshots" => (
+                            pastor_core::tr("Btrfs Snapshots").to_string(),
+                            "".to_string(),
+                        ),
+                        "downgrade" => (
+                            pastor_core::tr("Downgrade Tool").to_string(),
+                            "".to_string(),
+                        ),
                         "settings" => (pastor_core::tr("Settings").to_string(), "".to_string()),
                         "doctor" => (pastor_core::tr("Parch Doctor").to_string(), "".to_string()),
                         "deb" => (pastor_core::tr("Deb Installer").to_string(), "".to_string()),
@@ -348,8 +361,7 @@ impl MainWindow {
                     gtk4::glib::Propagation::Proceed
                 }
             } else if (ctrl
-                && (keyval == gtk4::gdk::Key::question
-                    || keyval == gtk4::gdk::Key::slash))
+                && (keyval == gtk4::gdk::Key::question || keyval == gtk4::gdk::Key::slash))
                 || (ctrl && keyval == gtk4::gdk::Key::F1)
             {
                 show_shortcuts_dialog(&win_key);
@@ -385,10 +397,21 @@ impl MainWindow {
                 }
                 let cur = page_ref.borrow().clone();
                 if cur != name {
-                    if name == "details" || name == "snapshots" || name == "downgrade" || name == "settings" {
+                    if name == "details"
+                        || name == "snapshots"
+                        || name == "downgrade"
+                        || name == "settings"
+                    {
                         history_rc.borrow_mut().push(cur);
                         back_btn.set_visible(true);
-                    } else if name == "explore" || name == "installed" || name == "updates" || name == "immutable" || name == "doctor" || name == "deb" || name == "appimage" {
+                    } else if name == "explore"
+                        || name == "installed"
+                        || name == "updates"
+                        || name == "immutable"
+                        || name == "doctor"
+                        || name == "deb"
+                        || name == "appimage"
+                    {
                         history_rc.borrow_mut().clear();
                         back_btn.set_visible(false);
                     }
@@ -431,7 +454,7 @@ impl MainWindow {
         let on_tx_start = {
             let tx_bar = tx_bar_rc.clone();
 
-            move |mut rx: tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>| {
+            move |mut rx: TxEventReceiver| {
                 let (tx_to_bar, rx_to_bar) = tokio::sync::mpsc::channel(100);
                 tx_bar.monitor_transaction(rx_to_bar);
 
@@ -444,7 +467,7 @@ impl MainWindow {
         };
 
         // Open details view callback
-        let on_select_pkg_holder: Rc<RefCell<Option<Rc<dyn Fn(Package)>>>> = Rc::new(RefCell::new(None));
+        let on_select_pkg_holder: crate::slots::PackageSlot = Rc::new(RefCell::new(None));
 
         let on_select_pkg = {
             let nav = navigate_to_view.clone();
@@ -501,11 +524,8 @@ impl MainWindow {
         *on_select_pkg_holder.borrow_mut() = Some(Rc::new(on_select_pkg.clone()));
 
         // Header Operations Button + Popover
-        let (header_ops_btn, update_ops_ui) = create_operations_popover(
-            &store_rc,
-            &transaction_bar,
-            on_select_pkg.clone(),
-        );
+        let (header_ops_btn, update_ops_ui) =
+            create_operations_popover(&store_rc, &transaction_bar, on_select_pkg.clone());
         content_header.pack_end(&header_ops_btn);
 
         // Hamburger Menu in Header (System Tools & Preferences)
@@ -516,11 +536,26 @@ impl MainWindow {
 
         let menu_model = gio::Menu::new();
         menu_model.append(Some(pastor_core::tr("Settings")), Some("app.settings"));
-        menu_model.append(Some(pastor_core::tr("Snapper Snapshots")), Some("app.snapshots"));
-        menu_model.append(Some(pastor_core::tr("Downgrade Tool")), Some("app.downgrade"));
-        menu_model.append(Some(pastor_core::tr("Parch Mirror Manager")), Some("app.mirrors"));
-        menu_model.append(Some(pastor_core::tr("Keyboard Shortcuts")), Some("app.shortcuts"));
-        menu_model.append(Some(pastor_core::tr("About Parch Store")), Some("app.about"));
+        menu_model.append(
+            Some(pastor_core::tr("Snapper Snapshots")),
+            Some("app.snapshots"),
+        );
+        menu_model.append(
+            Some(pastor_core::tr("Downgrade Tool")),
+            Some("app.downgrade"),
+        );
+        menu_model.append(
+            Some(pastor_core::tr("Parch Mirror Manager")),
+            Some("app.mirrors"),
+        );
+        menu_model.append(
+            Some(pastor_core::tr("Keyboard Shortcuts")),
+            Some("app.shortcuts"),
+        );
+        menu_model.append(
+            Some(pastor_core::tr("About Parch Store")),
+            Some("app.about"),
+        );
         tools_menu_btn.set_menu_model(Some(&menu_model));
         content_header.pack_end(&tools_menu_btn);
 
@@ -550,7 +585,11 @@ impl MainWindow {
                     "category",
                     Some(create_loading_view(
                         cat.title(),
-                        &format!("{} {}…", pastor_core::tr("Fetching applications:"), cat.title()),
+                        &format!(
+                            "{} {}…",
+                            pastor_core::tr("Fetching applications:"),
+                            cat.title()
+                        ),
                     )),
                 );
                 glib::spawn_future_local(async move {
@@ -562,10 +601,12 @@ impl MainWindow {
                             cat.title(),
                             pastor_core::tr("Browse applications in this category"),
                             pkgs,
-                            store_inner,
-                            monitor_inner,
-                            on_sel_inner,
-                            on_tx_inner,
+                            PackageListActions {
+                                store: store_inner,
+                                monitor: monitor_inner,
+                                on_select: Rc::new(on_sel_inner),
+                                on_transaction_start: Rc::new(on_tx_inner),
+                            },
                             false,
                         )
                         .widget;
@@ -590,10 +631,10 @@ impl MainWindow {
                         // Include any actively installing packages in the list as live rows
                         let active = s.get_active_transactions();
                         for act in active {
-                            if !pkgs.iter().any(|p| p.id == act.package_id) {
-                                if let Ok(Some(pkg)) = s.get_package(&act.package_id).await {
-                                    pkgs.insert(0, pkg);
-                                }
+                            if !pkgs.iter().any(|p| p.id == act.package_id)
+                                && let Ok(Some(pkg)) = s.get_package(&act.package_id).await
+                            {
+                                pkgs.insert(0, pkg);
                             }
                         }
                         if let Some(set) = setter.borrow().as_ref() {
@@ -622,7 +663,9 @@ impl MainWindow {
                         "installed",
                         Some(create_loading_view(
                             pastor_core::tr("Installed Software"),
-                            pastor_core::tr("Scanning installed packages and Flatpaks on your system…"),
+                            pastor_core::tr(
+                                "Scanning installed packages and Flatpaks on your system…",
+                            ),
                         )),
                     );
                     let s = store.clone();
@@ -635,20 +678,24 @@ impl MainWindow {
                         if let Ok(mut pkgs) = s.get_installed().await {
                             let active = s.get_active_transactions();
                             for act in active {
-                                if !pkgs.iter().any(|p| p.id == act.package_id) {
-                                    if let Ok(Some(pkg)) = s.get_package(&act.package_id).await {
-                                        pkgs.insert(0, pkg);
-                                    }
+                                if !pkgs.iter().any(|p| p.id == act.package_id)
+                                    && let Ok(Some(pkg)) = s.get_package(&act.package_id).await
+                                {
+                                    pkgs.insert(0, pkg);
                                 }
                             }
                             let view = create_package_list_view(
                                 pastor_core::tr("Installed Software"),
-                                pastor_core::tr("Applications and system packages currently installed on your ParchLinux system"),
+                                pastor_core::tr(
+                                    "Applications and system packages currently installed on your ParchLinux system",
+                                ),
                                 pkgs,
-                                s,
-                                monitor,
-                                sel,
-                                tx,
+                                PackageListActions {
+                                    store: s,
+                                    monitor,
+                                    on_select: Rc::new(sel),
+                                    on_transaction_start: Rc::new(tx),
+                                },
                                 true,
                             );
                             *setter.borrow_mut() = Some(view.set_packages.clone());
@@ -690,7 +737,6 @@ impl MainWindow {
         // Reactive stream: single TxMonitor drives ops popover, cancel affordance,
         // toasts, and installed-view refresh.
         {
-
             let upd1 = update_ops_ui.clone();
             let bar1 = transaction_bar.clone();
             let monitor_for_started = tx_monitor.clone();
@@ -790,7 +836,7 @@ impl MainWindow {
             })
         };
 
-        let updates_refresh_holder: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let updates_refresh_holder: crate::slots::RefreshSlot = Rc::new(RefCell::new(None));
         let show_updates_impl: Rc<dyn Fn()> = {
             let nav = navigate_to_view.clone();
             let store = store_rc.clone();
@@ -978,11 +1024,13 @@ impl MainWindow {
             navigate_to_view.clone(),
             on_select_pkg.clone(),
             on_tx_start.clone(),
-            go_back.clone(),
-            current_page_name.clone(),
-            sync_title.clone(),
-            active_section_title.clone(),
-            active_section_sub.clone(),
+            NavState {
+                current_page_name: current_page_name.clone(),
+                active_section_title: active_section_title.clone(),
+                active_section_sub: active_section_sub.clone(),
+                sync_title: sync_title.clone(),
+                go_back: go_back.clone(),
+            },
         );
 
         // Categories list selection
@@ -1019,7 +1067,11 @@ impl MainWindow {
                         "category",
                         Some(create_loading_view(
                             cat.title(),
-                            &format!("{} {}…", pastor_core::tr("Fetching applications:"), cat.title()),
+                            &format!(
+                                "{} {}…",
+                                pastor_core::tr("Fetching applications:"),
+                                cat.title()
+                            ),
                         )),
                     );
 
@@ -1033,10 +1085,12 @@ impl MainWindow {
                                 cat.title(),
                                 pastor_core::tr("Browse applications in this category"),
                                 pkgs,
-                                store_c,
-                                monitor_c,
-                                on_sel_c,
-                                on_tx_c,
+                                PackageListActions {
+                                    store: store_c,
+                                    monitor: monitor_c,
+                                    on_select: Rc::new(on_sel_c),
+                                    on_transaction_start: Rc::new(on_tx_c),
+                                },
                                 false,
                             )
                             .widget;
@@ -1183,40 +1237,49 @@ mod tests {
 
     #[test]
     fn test_window_min_width_at_360() {
-        if !gtk4::is_initialized_main_thread() {
-            if gtk4::is_initialized() || gtk4::init().is_err() {
-                return;
-            }
+        if !gtk4::is_initialized_main_thread() && (gtk4::is_initialized() || gtk4::init().is_err())
+        {
+            return;
         }
         let app = adw::Application::new(Some("com.parchlinux.test_min_width"), Default::default());
         let store = Store::empty();
         let main_win = MainWindow::new(&app, store);
 
-        let split_view = main_win.window.content().and_downcast::<adw::OverlaySplitView>().unwrap();
+        let split_view = main_win
+            .window
+            .content()
+            .and_downcast::<adw::OverlaySplitView>()
+            .unwrap();
 
         let (sv_min, _, _, _) = split_view.measure(gtk4::Orientation::Horizontal, -1);
         let (win_min, _, _, _) = main_win.window.measure(gtk4::Orientation::Horizontal, -1);
 
-        assert!(sv_min <= 360, "OverlaySplitView requested {sv_min}px which exceeds 360px available width");
-        assert!(win_min <= 360, "ApplicationWindow requested {win_min}px which exceeds 360px minimum width");
+        assert!(
+            sv_min <= 360,
+            "OverlaySplitView requested {sv_min}px which exceeds 360px available width"
+        );
+        assert!(
+            win_min <= 360,
+            "ApplicationWindow requested {win_min}px which exceeds 360px minimum width"
+        );
 
         // Navigate to Doctor view and verify it stays <= 360px
         let doc_view = crate::views::create_doctor_view(Store::empty(), || {}, |_| {});
-        if let Some(content) = split_view.content() {
-            if let Some(tb) = content.downcast_ref::<adw::ToolbarView>() {
-                if let Some(overlay) = tb.content().and_downcast::<adw::ToastOverlay>() {
-                    if let Some(box_container) = overlay.child().and_downcast::<gtk4::Box>() {
-                        if let Some(stack) = box_container.first_child().and_downcast::<gtk4::Stack>() {
-                            stack.add_named(&doc_view, Some("doctor"));
-                            stack.set_visible_child_name("doctor");
-                        }
-                    }
-                }
-            }
+        if let Some(content) = split_view.content()
+            && let Some(tb) = content.downcast_ref::<adw::ToolbarView>()
+            && let Some(overlay) = tb.content().and_downcast::<adw::ToastOverlay>()
+            && let Some(box_container) = overlay.child().and_downcast::<gtk4::Box>()
+            && let Some(stack) = box_container.first_child().and_downcast::<gtk4::Stack>()
+        {
+            stack.add_named(&doc_view, Some("doctor"));
+            stack.set_visible_child_name("doctor");
         }
 
         let (sv_doc_min, _, _, _) = split_view.measure(gtk4::Orientation::Horizontal, -1);
-        assert!(sv_doc_min <= 360, "OverlaySplitView with DoctorView requested {sv_doc_min}px which exceeds 360px width");
+        assert!(
+            sv_doc_min <= 360,
+            "OverlaySplitView with DoctorView requested {sv_doc_min}px which exceeds 360px width"
+        );
 
         // Verify window size allocations across responsive breakpoints
         main_win.window.allocate(1080, 720, -1, None);
@@ -1227,10 +1290,9 @@ mod tests {
 
     #[test]
     fn test_category_grid_view_layout() {
-        if !gtk4::is_initialized_main_thread() {
-            if gtk4::is_initialized() || gtk4::init().is_err() {
-                return;
-            }
+        if !gtk4::is_initialized_main_thread() && (gtk4::is_initialized() || gtk4::init().is_err())
+        {
+            return;
         }
         let app = adw::Application::new(Some("com.parchlinux.test_cat_grid"), Default::default());
         let provider = gtk4::CssProvider::new();
@@ -1245,7 +1307,10 @@ mod tests {
         let store = Store::empty();
         let pkgs = vec![
             Package {
-                id: PackageId { name: "app-1".to_string(), source: PackageSource::Arch("extra".to_string()) },
+                id: PackageId {
+                    name: "app-1".to_string(),
+                    source: PackageSource::Arch("extra".to_string()),
+                },
                 name: "app-1".to_string(),
                 display_name: Some("App One".to_string()),
                 version: "1.0".to_string(),
@@ -1265,7 +1330,10 @@ mod tests {
                 state: PackageState::NotInstalled,
             },
             Package {
-                id: PackageId { name: "app-2".to_string(), source: PackageSource::Arch("extra".to_string()) },
+                id: PackageId {
+                    name: "app-2".to_string(),
+                    source: PackageSource::Arch("extra".to_string()),
+                },
                 name: "app-2".to_string(),
                 display_name: Some("App Two".to_string()),
                 version: "1.0".to_string(),
@@ -1290,7 +1358,11 @@ mod tests {
         main_win.window.set_default_size(1920, 1080);
         main_win.window.present();
 
-        let split_view = main_win.window.content().and_downcast::<adw::OverlaySplitView>().unwrap();
+        let split_view = main_win
+            .window
+            .content()
+            .and_downcast::<adw::OverlaySplitView>()
+            .unwrap();
         split_view.set_collapsed(false);
         split_view.set_show_sidebar(true);
 
@@ -1298,33 +1370,32 @@ mod tests {
             "Internet & Web",
             "Browse applications",
             pkgs,
-            store,
-            TxMonitor::new(&Store::empty()),
-            |_| {},
-            |_| {},
+            PackageListActions {
+                store,
+                monitor: TxMonitor::new(&Store::empty()),
+                on_select: Rc::new(|_| {}),
+                on_transaction_start: Rc::new(|_| {}),
+            },
             false,
         );
 
-        if let Some(content) = split_view.content() {
-            if let Some(tb) = content.downcast_ref::<adw::ToolbarView>() {
-                if let Some(overlay) = tb.content().and_downcast::<adw::ToastOverlay>() {
-                    if let Some(box_container) = overlay.child().and_downcast::<gtk4::Box>() {
-                        if let Some(stack) = box_container.first_child().and_downcast::<gtk4::Stack>() {
-                            stack.add_named(&list_view.widget, Some("category"));
-                            stack.set_visible_child_name("category");
-                        }
-                    }
-                }
-            }
+        if let Some(content) = split_view.content()
+            && let Some(tb) = content.downcast_ref::<adw::ToolbarView>()
+            && let Some(overlay) = tb.content().and_downcast::<adw::ToastOverlay>()
+            && let Some(box_container) = overlay.child().and_downcast::<gtk4::Box>()
+            && let Some(stack) = box_container.first_child().and_downcast::<gtk4::Stack>()
+        {
+            stack.add_named(&list_view.widget, Some("category"));
+            stack.set_visible_child_name("category");
         }
 
         // Switch to grid view
         fn switch_to_grid(w: &gtk4::Widget) {
-            if let Ok(s) = w.clone().downcast::<gtk4::Stack>() {
-                if s.child_by_name("grid").is_some() {
-                    s.set_visible_child_name("grid");
-                    return;
-                }
+            if let Ok(s) = w.clone().downcast::<gtk4::Stack>()
+                && s.child_by_name("grid").is_some()
+            {
+                s.set_visible_child_name("grid");
+                return;
             }
             let mut c = w.first_child();
             while let Some(child) = c {
@@ -1353,6 +1424,4 @@ mod tests {
         }
         check_grid(&list_view.widget);
     }
-
 }
-
