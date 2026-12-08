@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ARCH="${1:-x86_64}"
-VERSION="${2:-0.4.0}"
+VERSION="${2:-0.4.1}"
 START_DIR="$(pwd)"
 
 # If running as root (like in Arch Docker containers), ensure a builder user exists

@@ -2,6 +2,20 @@
 
 All notable changes to Pastor (Parch Store) are documented in this file.
 
+## [0.4.1] - 2026-12-08
+
+### Added
+- **Bulk Install & TuxMate Integration**:
+  - Added `Bulk Install` view with multi-package resolution across Official Repositories, Flatpak, and AUR, `Store::install_batch` for single-transaction repo installs, `pastor://bulk-install` URI routing, and TuxMate JSON preset import.
+- **Live Search in Installed Software**:
+  - Added a real-time filter bar in `Installed Software` to quickly find and uninstall installed packages.
+
+### Fixed
+- **Packaging**:
+  - Disabled `makepkg` LTO (`options=('!lto')`) in `PKGBUILD` to prevent `ring` C object linker errors on Arch Linux.
+
+---
+
 ## [0.4.0] - 2026-11-19
 
 ### Added

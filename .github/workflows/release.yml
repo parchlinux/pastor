@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v0.4.0)'
+        description: 'Release version tag (e.g. v0.4.1)'
         required: false
-        default: 'v0.4.0'
+        default: 'v0.4.1'
 
 permissions:
   contents: write
@@ -48,7 +48,7 @@ jobs:
         run: |
           TAG_NAME="${{ github.ref_name }}"
           if [ -z "$TAG_NAME" ] || [[ "$TAG_NAME" != v* ]]; then
-            TAG_NAME="${{ inputs.version || 'v0.4.0' }}"
+            TAG_NAME="${{ inputs.version || 'v0.4.1' }}"
           fi
           VERSION="${TAG_NAME#v}"
           chmod +x .github/scripts/package_arch.sh
@@ -79,7 +79,7 @@ jobs:
           run: |
             TAG_NAME="${{ github.ref_name }}"
             if [ -z "$TAG_NAME" ] || [[ "$TAG_NAME" != v* ]]; then
-              TAG_NAME="${{ inputs.version || 'v0.4.0' }}"
+              TAG_NAME="${{ inputs.version || 'v0.4.1' }}"
             fi
             VERSION="${TAG_NAME#v}"
 
@@ -130,7 +130,7 @@ jobs:
         run: |
           TAG_NAME="${{ github.ref_name }}"
           if [ -z "$TAG_NAME" ] || [[ "$TAG_NAME" != v* ]]; then
-            TAG_NAME="${{ inputs.version || 'v0.4.0' }}"
+            TAG_NAME="${{ inputs.version || 'v0.4.1' }}"
           fi
           VERSION="${TAG_NAME#v}"
           python3 -c "
@@ -152,8 +152,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name || inputs.version || 'v0.4.0' }}
-          name: Pastor ${{ github.ref_name || inputs.version || 'v0.4.0' }}
+          tag_name: ${{ github.ref_name || inputs.version || 'v0.4.1' }}
+          name: Pastor ${{ github.ref_name || inputs.version || 'v0.4.1' }}
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false
