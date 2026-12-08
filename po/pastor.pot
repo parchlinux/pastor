@@ -1420,3 +1420,51 @@ msgstr ""
 
 msgid "Drag to Applications"
 msgstr ""
+
+msgid "Bulk Install"
+msgstr ""
+
+msgid "Install multiple applications at once from Official Repositories, Flatpak, or AUR, or import a TuxMate preset."
+msgstr ""
+
+msgid "Import TuxMate JSON..."
+msgstr ""
+
+msgid "Resolve Packages"
+msgstr ""
+
+msgid "Resolving packages across Official Repositories, Flatpak, and AUR..."
+msgstr ""
+
+msgid "Enter at least one package name."
+msgstr ""
+
+msgid "TuxMate Preset (*.json)"
+msgstr ""
+
+msgid "Import TuxMate Preset"
+msgstr ""
+
+msgid "Preset file contains no packages."
+msgstr ""
+
+msgid "Bulk Install Queue"
+msgstr ""
+
+msgid "Install Selected"
+msgstr ""
+
+msgid "Already installed"
+msgstr ""
+
+msgid "Not found in enabled repositories, Flatpak, or AUR"
+msgstr ""
+
+msgid "Edit List"
+msgstr ""
+
+msgid "Starting bulk installation..."
+msgstr ""
+
+msgid "Bulk installation completed successfully."
+msgstr ""

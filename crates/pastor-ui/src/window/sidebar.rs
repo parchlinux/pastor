@@ -107,11 +107,13 @@ pub fn build_sidebar() -> SidebarComponents {
     let snapshots_row = create_nav_row(tr("Snapshots"), &crate::icons::snapshot_icon());
     let deb_row = create_nav_row(tr("Deb Installer"), &crate::icons::deb_icon());
     let appimage_row = create_nav_row(tr("AppImages"), &crate::icons::appimage_icon());
+    let bulk_row = create_nav_row(tr("Bulk Install"), &crate::icons::bulk_icon());
 
     system_list.append(&doctor_row);
     system_list.append(&snapshots_row);
     system_list.append(&deb_row);
     system_list.append(&appimage_row);
+    system_list.append(&bulk_row);
     system_group.add(&system_list);
     sidebar_box.append(&system_group);
 

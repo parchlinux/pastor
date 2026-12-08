@@ -39,6 +39,7 @@ pub struct MainWindow {
     open_package_fn: Rc<dyn Fn(String)>,
     open_deb_file_fn: Rc<dyn Fn(std::path::PathBuf)>,
     open_appimage_file_fn: Rc<dyn Fn(std::path::PathBuf)>,
+    open_bulk_install_fn: Rc<dyn Fn(Vec<pastor_core::BulkPackageSpec>)>,
 }
 
 impl MainWindow {
@@ -298,6 +299,7 @@ impl MainWindow {
                         "doctor" => (pastor_core::tr("Parch Doctor").to_string(), "".to_string()),
                         "deb" => (pastor_core::tr("Deb Installer").to_string(), "".to_string()),
                         "appimage" => (pastor_core::tr("AppImages").to_string(), "".to_string()),
+                        "bulk" => (pastor_core::tr("Bulk Install").to_string(), "".to_string()),
                         _ => (prev.clone(), "".to_string()),
                     };
                     *cur_t.borrow_mut() = t;
@@ -411,6 +413,7 @@ impl MainWindow {
                         || name == "doctor"
                         || name == "deb"
                         || name == "appimage"
+                        || name == "bulk"
                     {
                         history_rc.borrow_mut().clear();
                         back_btn.set_visible(false);
@@ -427,6 +430,7 @@ impl MainWindow {
                     "doctor" => (pastor_core::tr("Parch Doctor"), ""),
                     "deb" => (pastor_core::tr("Deb Installer"), ""),
                     "appimage" => (pastor_core::tr("AppImages"), ""),
+                    "bulk" => (pastor_core::tr("Bulk Install"), ""),
                     _ => (name, ""),
                 };
                 *cur_t.borrow_mut() = t.to_string();
@@ -912,7 +916,9 @@ impl MainWindow {
             )
         };
 
-        // System list navigation (Parch Doctor, Snapshots, Deb Installer, AppImages)
+        let bulk_view_handle = crate::views::create_bulk_view(store_rc.clone());
+
+        // System list navigation (Parch Doctor, Snapshots, Deb Installer, AppImages, Bulk Install)
         {
             let split_for_sys = split_view.clone();
             let nav = navigate_to_view.clone();
@@ -924,6 +930,7 @@ impl MainWindow {
             let cat_list_for_sys = sidebar.cat_list.clone();
             let deb_handle_sys = deb_view_handle.clone();
             let appimage_handle_sys = appimage_view_handle.clone();
+            let bulk_handle_sys = bulk_view_handle.clone();
 
             sidebar.system_list.connect_row_activated(move |_, row| {
                 if split_for_sys.is_collapsed() {
@@ -955,10 +962,30 @@ impl MainWindow {
                         appimage_handle_sys.refresh_list();
                         nav("appimage", Some(appimage_handle_sys.root.clone().upcast()));
                     }
+                    4 => {
+                        nav("bulk", Some(bulk_handle_sys.root.clone().upcast()));
+                    }
                     _ => {}
                 }
             });
         }
+
+        let open_bulk_install_fn: Rc<dyn Fn(Vec<pastor_core::BulkPackageSpec>)> = {
+            let nav = navigate_to_view.clone();
+            let bulk_handle = bulk_view_handle;
+            let nav_list = sidebar.nav_list.clone();
+            let cat_list = sidebar.cat_list.clone();
+            let sys_list = sidebar.system_list.clone();
+            Rc::new(move |specs: Vec<pastor_core::BulkPackageSpec>| {
+                nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
+                cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
+                if let Some(row) = sys_list.row_at_index(4) {
+                    sys_list.select_row(Some(&row));
+                }
+                nav("bulk", Some(bulk_handle.root.clone().upcast()));
+                bulk_handle.load_specs(specs);
+            })
+        };
 
         let open_deb_file_fn: Rc<dyn Fn(std::path::PathBuf)> = {
             let nav = navigate_to_view.clone();
@@ -1116,6 +1143,7 @@ impl MainWindow {
             open_package_fn: search_controller.open_package_fn,
             open_deb_file_fn,
             open_appimage_file_fn,
+            open_bulk_install_fn,
         }
     }
 
@@ -1173,6 +1201,11 @@ impl MainWindow {
         (self.open_appimage_file_fn)(path);
     }
 
+    pub fn open_bulk_install(&self, specs: Vec<pastor_core::BulkPackageSpec>) {
+        self.window.present();
+        (self.open_bulk_install_fn)(specs);
+    }
+
     pub fn destroy(&self) {
         self.window.destroy();
     }
@@ -1222,6 +1255,19 @@ impl MainWindow {
             }
             Some(crate::uri_handler::PastorRoute::Downgrade) => {
                 self.show_downgrade();
+            }
+            Some(crate::uri_handler::PastorRoute::BulkInstall {
+                packages,
+                source_hint,
+            }) => {
+                let specs = packages
+                    .into_iter()
+                    .map(|name| pastor_core::BulkPackageSpec {
+                        name,
+                        source_hint: source_hint.clone(),
+                    })
+                    .collect();
+                self.open_bulk_install(specs);
             }
             None => {
                 tracing::warn!("Received unsupported or invalid URI: {}", uri);

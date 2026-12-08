@@ -23,6 +23,11 @@ pub enum PastorRoute {
     Snapshots,
     /// Navigate to Downgrade tool
     Downgrade,
+    /// Open Bulk Install review screen with pre-populated package specs
+    BulkInstall {
+        packages: Vec<String>,
+        source_hint: Option<String>,
+    },
 }
 
 /// Parses a URI into a validated `PastorRoute`.
@@ -116,6 +121,27 @@ pub fn parse_uri(raw_uri: &str) -> Option<PastorRoute> {
         "settings" => Some(PastorRoute::Settings),
         "snapshots" => Some(PastorRoute::Snapshots),
         "downgrade" => Some(PastorRoute::Downgrade),
+        "bulk-install" | "bulk" => {
+            let pkgs_raw = query_part
+                .and_then(|q| extract_named_param(q, "pkgs"))
+                .or_else(|| path_segments.get(1).map(|s| s.to_string()))
+                .unwrap_or_default();
+            let decoded = url_decode(&pkgs_raw);
+            let packages: Vec<String> = decoded
+                .split(',')
+                .map(|s| clean_package_name(s.trim()))
+                .filter(|s| is_valid_identifier(s))
+                .take(200)
+                .collect();
+            let source_hint = query_part
+                .and_then(|q| extract_named_param(q, "source"))
+                .map(|s| url_decode(&s).trim().to_lowercase())
+                .filter(|s| matches!(s.as_str(), "arch" | "parch" | "flatpak" | "aur"));
+            Some(PastorRoute::BulkInstall {
+                packages,
+                source_hint,
+            })
+        }
         _ => None,
     }
 }
@@ -271,6 +297,17 @@ fn sanitize_query(query: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+fn extract_named_param(query_str: &str, name: &str) -> Option<String> {
+    for pair in query_str.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == name {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
 }
 
 fn extract_search_param(query_str: &str) -> Option<String> {

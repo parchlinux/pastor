@@ -1423,3 +1423,51 @@ msgstr "برنامه را بکشید و روی پوشه Applications رها کن
 
 msgid "Drag to Applications"
 msgstr "به Applications بکشید"
+
+msgid "Bulk Install"
+msgstr "نصب گروهی"
+
+msgid "Install multiple applications at once from Official Repositories, Flatpak, or AUR, or import a TuxMate preset."
+msgstr "چندین برنامه را همزمان از مخازن رسمی، Flatpak یا AUR نصب کنید یا فایل پیش‌تنظیم TuxMate را وارد نمایید."
+
+msgid "Import TuxMate JSON..."
+msgstr "وارد کردن JSON از TuxMate..."
+
+msgid "Resolve Packages"
+msgstr "بررسی بسته‌ها"
+
+msgid "Resolving packages across Official Repositories, Flatpak, and AUR..."
+msgstr "در حال بررسی بسته‌ها در مخازن رسمی، Flatpak و AUR..."
+
+msgid "Enter at least one package name."
+msgstr "حداقل نام یک بسته را وارد کنید."
+
+msgid "TuxMate Preset (*.json)"
+msgstr "پیش‌تنظیم TuxMate (*.json)"
+
+msgid "Import TuxMate Preset"
+msgstr "وارد کردن پیش‌تنظیم TuxMate"
+
+msgid "Preset file contains no packages."
+msgstr "فایل پیش‌تنظیم هیچ بسته‌ای ندارد."
+
+msgid "Bulk Install Queue"
+msgstr "صف نصب گروهی"
+
+msgid "Install Selected"
+msgstr "نصب انتخاب‌شده‌ها"
+
+msgid "Already installed"
+msgstr "از قبل نصب شده"
+
+msgid "Not found in enabled repositories, Flatpak, or AUR"
+msgstr "در مخازن فعال، Flatpak یا AUR یافت نشد"
+
+msgid "Edit List"
+msgstr "ویرایش لیست"
+
+msgid "Starting bulk installation..."
+msgstr "در حال شروع نصب گروهی..."
+
+msgid "Bulk installation completed successfully."
+msgstr "نصب گروهی با موفقیت انجام شد."

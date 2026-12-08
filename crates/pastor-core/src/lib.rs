@@ -1,5 +1,6 @@
 pub mod appimage;
 pub mod backend;
+pub mod bulk;
 pub mod cache;
 pub mod deb;
 pub mod doctor;
@@ -16,6 +17,7 @@ pub use appimage::{
 };
 
 pub use backend::PackageBackend;
+pub use bulk::{parse_bulk_query, parse_tuxmate_json, BulkPackageSpec};
 pub use cache::{cleanup_stale_caches, pastor_cache_dir, read_cache_file, write_cache_file};
 pub use deb::{
     DebMetadata, convert_deb_to_pkg, host_arch, inspect_deb, map_debian_arch,

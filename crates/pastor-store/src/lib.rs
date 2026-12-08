@@ -1503,6 +1503,167 @@ impl Store {
 
         rx
     }
+
+    /// Resolves a list of `BulkPackageSpec` items against enabled backends (Official, Flatpak, AUR).
+    pub async fn resolve_bulk_specs(
+        &self,
+        specs: &[BulkPackageSpec],
+    ) -> Vec<(BulkPackageSpec, Option<Package>)> {
+        let futures = specs.iter().map(|spec| async move {
+            let pkgs = self.search(&spec.name).await.unwrap_or_default();
+            let q_lower = spec.name.to_lowercase();
+            let matched = pkgs
+                .into_iter()
+                .filter(|p| {
+                    let hint_ok = match spec.source_hint.as_deref() {
+                        Some("arch") | Some("parch") => {
+                            matches!(p.id.source, PackageSource::Parch(_) | PackageSource::Arch(_))
+                        }
+                        Some("flatpak") => matches!(p.id.source, PackageSource::Flatpak { .. }),
+                        Some("aur") => matches!(p.id.source, PackageSource::Aur),
+                        _ => true,
+                    };
+                    hint_ok
+                })
+                .min_by_key(|p| {
+                    let exact = p.id.name.eq_ignore_ascii_case(&q_lower)
+                        || p.name.eq_ignore_ascii_case(&q_lower);
+                    let src_rank: u8 = match p.id.source {
+                        PackageSource::Parch(_) | PackageSource::Arch(_) => 0,
+                        PackageSource::Flatpak { .. } => 1,
+                        PackageSource::Aur => 2,
+                        _ => 3,
+                    };
+                    (if exact { 0u8 } else { 10u8 }) + src_rank
+                });
+            (spec.clone(), matched)
+        });
+        join_all(futures).await
+    }
+
+    /// Installs multiple packages in a batch: ALPM/repo packages are combined into a single
+    /// transaction, followed by any Flatpak or AUR packages.
+    pub fn install_batch(&self, ids: Vec<PackageId>) -> Receiver<TransactionEvent> {
+        let (tx, rx): (Sender<TransactionEvent>, Receiver<TransactionEvent>) = mpsc::channel(100);
+        if ids.is_empty() {
+            tokio::spawn(async move {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Completed,
+                        progress_fraction: 1.0,
+                        log_message: "No packages selected for batch install".to_string(),
+                    })
+                    .await;
+            });
+            return rx;
+        }
+
+        let alpm_opt = self.alpm_backend.clone();
+        let backends = self.backends.clone();
+        let config = self.module_config();
+        let cancelled = self.cancelled.clone();
+
+        tokio::spawn(async move {
+            let mut repo_targets: Vec<String> = Vec::new();
+            let mut other_ids: Vec<PackageId> = Vec::new();
+
+            for id in &ids {
+                match &id.source {
+                    PackageSource::Parch(_) | PackageSource::Arch(_) => {
+                        repo_targets.push(id.name.clone());
+                    }
+                    _ => other_ids.push(id.clone()),
+                }
+            }
+
+            let total_steps = (if repo_targets.is_empty() { 0 } else { 1 }) + other_ids.len();
+            let mut current_step = 0usize;
+            let mut errors: Vec<String> = Vec::new();
+
+            if !repo_targets.is_empty() {
+                current_step += 1;
+                if let Some(ref alpm) = alpm_opt {
+                    let (b_tx, mut b_rx) = mpsc::channel::<TransactionEvent>(100);
+                    let alpm_c = alpm.clone();
+                    let targets_c = repo_targets.clone();
+                    let jh = tokio::spawn(async move {
+                        alpm_c.install_sync_packages(&targets_c, b_tx).await
+                    });
+                    while let Some(mut evt) = b_rx.recv().await {
+                        if !matches!(
+                            evt.step,
+                            TransactionStep::Completed | TransactionStep::Failed(_)
+                        ) {
+                            evt.progress_fraction = ((current_step - 1) as f32
+                                + evt.progress_fraction)
+                                / (total_steps.max(1) as f32);
+                            let _ = tx.send(evt).await;
+                        } else if let TransactionStep::Failed(err) = evt.step {
+                            errors.push(err);
+                        }
+                    }
+                    if let Ok(Err(e)) = jh.await {
+                        errors.push(e.to_string());
+                    }
+                } else {
+                    errors.push("ALPM backend unavailable".to_string());
+                }
+            }
+
+            for id in other_ids {
+                if is_cancelled_for(&cancelled, &id) {
+                    continue;
+                }
+                current_step += 1;
+                let matching: Vec<_> = backends
+                    .iter()
+                    .filter(|b| b.handles(&id) && is_backend_enabled_for(b.as_ref(), &config))
+                    .cloned()
+                    .collect();
+                if let Some(backend) = matching.first().cloned() {
+                    let (b_tx, mut b_rx) = mpsc::channel::<TransactionEvent>(100);
+                    let id_c = id.clone();
+                    let jh = tokio::spawn(async move { backend.install(&id_c, b_tx).await });
+                    while let Some(mut evt) = b_rx.recv().await {
+                        if !matches!(
+                            evt.step,
+                            TransactionStep::Completed | TransactionStep::Failed(_)
+                        ) {
+                            evt.progress_fraction = ((current_step - 1) as f32
+                                + evt.progress_fraction)
+                                / (total_steps.max(1) as f32);
+                            let _ = tx.send(evt).await;
+                        } else if let TransactionStep::Failed(err) = evt.step {
+                            errors.push(format!("{}: {}", id.name, err));
+                        }
+                    }
+                    if let Ok(Err(e)) = jh.await {
+                        errors.push(format!("{}: {}", id.name, e));
+                    }
+                }
+            }
+
+            if errors.is_empty() {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Completed,
+                        progress_fraction: 1.0,
+                        log_message: "Bulk installation completed successfully".to_string(),
+                    })
+                    .await;
+            } else {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Failed(errors.join("; ")),
+                        progress_fraction: 1.0,
+                        log_message: format!("Bulk installation errors: {}", errors.join("; ")),
+                    })
+                    .await;
+            }
+        });
+
+        rx
+    }
 }
 
 impl Default for Store {

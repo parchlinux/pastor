@@ -1423,3 +1423,51 @@ msgstr "اسحب التطبيق وأفلته على مجلد Applications لتث
 
 msgid "Drag to Applications"
 msgstr "اسحب إلى Applications"
+
+msgid "Bulk Install"
+msgstr "التثبيت الجماعي"
+
+msgid "Install multiple applications at once from Official Repositories, Flatpak, or AUR, or import a TuxMate preset."
+msgstr "ثبّت عدة تطبيقات دفعة واحدة من المستودعات الرسمية أو Flatpak أو AUR، أو استورد ملف TuxMate."
+
+msgid "Import TuxMate JSON..."
+msgstr "استيراد ملف TuxMate JSON..."
+
+msgid "Resolve Packages"
+msgstr "فحص الحزم"
+
+msgid "Resolving packages across Official Repositories, Flatpak, and AUR..."
+msgstr "جارٍ فحص الحزم في المستودعات الرسمية وFlatpak وAUR..."
+
+msgid "Enter at least one package name."
+msgstr "أدخل اسم حزمة واحدة على الأقل."
+
+msgid "TuxMate Preset (*.json)"
+msgstr "ملف TuxMate (*.json)"
+
+msgid "Import TuxMate Preset"
+msgstr "استيراد ملف TuxMate"
+
+msgid "Preset file contains no packages."
+msgstr "لا يحتوي ملف الإعداد المسبق على أي حزم."
+
+msgid "Bulk Install Queue"
+msgstr "قائمة التثبيت الجماعي"
+
+msgid "Install Selected"
+msgstr "تثبيت المحدد"
+
+msgid "Already installed"
+msgstr "مثبت مسبقًا"
+
+msgid "Not found in enabled repositories, Flatpak, or AUR"
+msgstr "غير موجود في المستودعات المفعّلة أو Flatpak أو AUR"
+
+msgid "Edit List"
+msgstr "تعديل القائمة"
+
+msgid "Starting bulk installation..."
+msgstr "جارٍ بدء التثبيت الجماعي..."
+
+msgid "Bulk installation completed successfully."
+msgstr "تم التثبيت الجماعي بنجاح."

@@ -117,6 +117,14 @@ pub fn appimage_icon() -> String {
     ])
 }
 
+pub fn bulk_icon() -> String {
+    resolve_icon(&[
+        "view-list-bullet-symbolic",
+        "system-software-install-symbolic",
+        "package-x-generic-symbolic",
+    ])
+}
+
 #[allow(dead_code)]
 pub fn downgrade_icon() -> String {
     resolve_icon(&["edit-undo-symbolic", "edit-undo"])
