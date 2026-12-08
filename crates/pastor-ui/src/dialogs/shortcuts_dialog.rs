@@ -56,21 +56,21 @@ pub fn show_shortcuts_dialog(parent: &impl IsA<gtk4::Widget>) {
   </object>
 </interface>
 "#,
-        glib::markup_escape_text(&pastor_core::tr("Navigation & Search")),
-        glib::markup_escape_text(&pastor_core::tr("Search packages and applications")),
-        glib::markup_escape_text(&pastor_core::tr("Toggle sidebar")),
-        glib::markup_escape_text(&pastor_core::tr("Go back to previous page")),
-        glib::markup_escape_text(&pastor_core::tr("General")),
-        glib::markup_escape_text(&pastor_core::tr("Show keyboard shortcuts")),
-        glib::markup_escape_text(&pastor_core::tr("Close window")),
+        glib::markup_escape_text(pastor_core::tr("Navigation & Search")),
+        glib::markup_escape_text(pastor_core::tr("Search packages and applications")),
+        glib::markup_escape_text(pastor_core::tr("Toggle sidebar")),
+        glib::markup_escape_text(pastor_core::tr("Go back to previous page")),
+        glib::markup_escape_text(pastor_core::tr("General")),
+        glib::markup_escape_text(pastor_core::tr("Show keyboard shortcuts")),
+        glib::markup_escape_text(pastor_core::tr("Close window")),
     );
 
     let builder = gtk4::Builder::from_string(&shortcuts_ui);
     if let Some(dialog) = builder.object::<gtk4::ShortcutsWindow>("shortcuts_window") {
-        if let Some(root) = parent.root() {
-            if let Ok(w) = root.downcast::<gtk4::Window>() {
-                dialog.set_transient_for(Some(&w));
-            }
+        if let Some(root) = parent.root()
+            && let Ok(w) = root.downcast::<gtk4::Window>()
+        {
+            dialog.set_transient_for(Some(&w));
         }
         dialog.present();
     }

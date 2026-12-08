@@ -7,8 +7,8 @@ use std::{
 
 use flate2::read::GzDecoder;
 use pastor_core::{
-    cleanup_stale_caches, pastor_cache_dir, LocaleMatcher, LocalizedDescription, LocalizedField,
-    PackageCategory, PackageIcon,
+    LocaleMatcher, LocalizedDescription, LocalizedField, PackageCategory, PackageIcon,
+    cleanup_stale_caches, pastor_cache_dir, read_cache_file, write_cache_file,
 };
 use quick_xml::{events::Event, reader::Reader};
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,7 @@ struct AlpmCacheFile {
 }
 
 fn compute_swcatalog_signature() -> u64 {
-    let mut sig: u64 = 0x53574b5744_u64.wrapping_add(4); // SWKWD v4 cache salt
+    let mut sig: u64 = 0x53574b5744_u64.wrapping_add(5); // SWKWD v5 cache salt
     let matcher = LocaleMatcher::from_env();
     for byte in matcher.primary_locale().bytes() {
         sig = sig.wrapping_mul(31).wrapping_add(byte as u64);
@@ -59,20 +59,23 @@ fn compute_swcatalog_signature() -> u64 {
         for entry in entries.flatten() {
             if let Ok(meta) = entry.metadata() {
                 sig = sig.wrapping_add(meta.len());
-                if let Ok(modified) = meta.modified() {
-                    if let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH) {
-                        sig = sig.wrapping_add(dur.as_secs()).wrapping_add(dur.subsec_nanos() as u64);
-                    }
+                if let Ok(modified) = meta.modified()
+                    && let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH)
+                {
+                    sig = sig
+                        .wrapping_add(dur.as_secs())
+                        .wrapping_add(dur.subsec_nanos() as u64);
                 }
             }
         }
     }
-    if let Ok(meta) = std::fs::metadata("/usr/share/applications") {
-        if let Ok(modified) = meta.modified() {
-            if let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH) {
-                sig = sig.wrapping_add(dur.as_secs()).wrapping_add(dur.subsec_nanos() as u64);
-            }
-        }
+    if let Ok(meta) = std::fs::metadata("/usr/share/applications")
+        && let Ok(modified) = meta.modified()
+        && let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH)
+    {
+        sig = sig
+            .wrapping_add(dur.as_secs())
+            .wrapping_add(dur.subsec_nanos() as u64);
     }
     sig
 }
@@ -80,7 +83,7 @@ fn compute_swcatalog_signature() -> u64 {
 fn get_catalog_cache_file() -> PathBuf {
     let dir = pastor_cache_dir();
     let _ = std::fs::create_dir_all(&dir);
-    dir.join("alpm_catalog_v4.bin")
+    dir.join("alpm_catalog_v5.bin")
 }
 
 impl AlpmCatalog {
@@ -92,19 +95,18 @@ impl AlpmCatalog {
             return None;
         }
 
-        let file = match File::open(&path) {
-            Ok(f) => f,
-            Err(_) => return None,
-        };
-        let reader = BufReader::new(file);
-        let cached: AlpmCacheFile = match bincode::deserialize_from(reader) {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::warn!("Failed to deserialize ALPM binary cache ({e}); deleting corrupted cache: {:?}", path);
-                let _ = std::fs::remove_file(&path);
-                return None;
-            }
-        };
+        let cached: AlpmCacheFile =
+            match read_cache_file(&path).and_then(|payload| bincode::deserialize(&payload).ok()) {
+                Some(c) => c,
+                None => {
+                    tracing::warn!(
+                        "ALPM binary cache is unreadable or corrupt; deleting it: {:?}",
+                        path
+                    );
+                    let _ = std::fs::remove_file(&path);
+                    return None;
+                }
+            };
 
         let current_sig = compute_swcatalog_signature();
         if cached.signature == current_sig && !cached.catalog.by_pkgname.is_empty() {
@@ -114,7 +116,10 @@ impl AlpmCatalog {
             );
             Some(cached.catalog)
         } else {
-            tracing::info!("ALPM binary cache is stale (signature changed or empty); deleting old cache file: {:?}", path);
+            tracing::info!(
+                "ALPM binary cache is stale (signature changed or empty); deleting old cache file: {:?}",
+                path
+            );
             let _ = std::fs::remove_file(&path);
             None
         }
@@ -127,9 +132,9 @@ impl AlpmCatalog {
             signature: sig,
             catalog: self.clone(),
         };
-        if let Ok(file) = File::create(&path) {
-            let writer = std::io::BufWriter::new(file);
-            let _ = bincode::serialize_into(writer, &data);
+        if let Ok(payload) = bincode::serialize(&data)
+            && write_cache_file(&path, &payload).is_ok()
+        {
             tracing::info!("AlpmCatalog binary cache written to {:?}", path);
         }
     }
@@ -153,21 +158,24 @@ impl AlpmCatalog {
         }
 
         let xml_dir = Path::new("/usr/share/swcatalog/xml");
-        if xml_dir.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(xml_dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-                    if name.ends_with(".xml.gz") {
-                        if let Ok(file) = File::open(&path) {
-                            let gz = GzDecoder::new(BufReader::new(file));
-                            catalog.parse_xml(BufReader::new(gz));
-                        }
-                    } else if name.ends_with(".xml") {
-                        if let Ok(file) = File::open(&path) {
-                            catalog.parse_xml(BufReader::new(file));
-                        }
+        if xml_dir.is_dir()
+            && let Ok(entries) = std::fs::read_dir(xml_dir)
+        {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default();
+                if name.ends_with(".xml.gz") {
+                    if let Ok(file) = File::open(&path) {
+                        let gz = GzDecoder::new(BufReader::new(file));
+                        catalog.parse_xml(BufReader::new(gz));
                     }
+                } else if name.ends_with(".xml")
+                    && let Ok(file) = File::open(&path)
+                {
+                    catalog.parse_xml(BufReader::new(file));
                 }
             }
         }
@@ -184,36 +192,36 @@ impl AlpmCatalog {
     }
 
     pub fn get(&self, name: &str) -> Option<AlpmAppMetadata> {
-        let mut meta = self.by_pkgname.get(name)
+        let mut meta = self
+            .by_pkgname
+            .get(name)
             .or_else(|| self.by_id.get(name))
             .or_else(|| {
                 let clean = name.strip_suffix(".desktop").unwrap_or(name);
-                self.by_pkgname.get(clean)
-                    .or_else(|| self.by_id.get(clean))
+                self.by_pkgname.get(clean).or_else(|| self.by_id.get(clean))
             })
             .or_else(|| {
                 let lower = name.to_lowercase();
-                self.by_pkgname.get(&lower)
+                self.by_pkgname
+                    .get(&lower)
                     .or_else(|| self.by_id.get(&lower))
                     .or_else(|| {
                         let clean = lower.strip_suffix(".desktop").unwrap_or(&lower);
-                        self.by_pkgname.get(clean)
-                            .or_else(|| self.by_id.get(clean))
+                        self.by_pkgname.get(clean).or_else(|| self.by_id.get(clean))
                     })
             })
             .cloned()?;
 
-        if let Some(ref cached_file) = meta.icon_cached_file {
-            if let Some(ref base) = self.icons_base {
-                if let Some(local_path) = resolve_cached_icon(base, cached_file) {
-                    meta.icon = Some(PackageIcon::LocalPath(local_path));
-                }
-            }
+        if let Some(ref cached_file) = meta.icon_cached_file
+            && let Some(ref base) = self.icons_base
+            && let Some(local_path) = resolve_cached_icon(base, cached_file)
+        {
+            meta.icon = Some(PackageIcon::LocalPath(local_path));
         }
-        if meta.icon.is_none() {
-            if let Some(ref theme_name) = meta.icon_theme_name {
-                meta.icon = Some(PackageIcon::Themed(theme_name.clone()));
-            }
+        if meta.icon.is_none()
+            && let Some(ref theme_name) = meta.icon_theme_name
+        {
+            meta.icon = Some(PackageIcon::Themed(theme_name.clone()));
         }
 
         Some(meta)
@@ -357,10 +365,10 @@ impl AlpmCatalog {
                                 }
                             }
                             "category" => {
-                                if let Some(cat) = parse_category(text) {
-                                    if !comp.categories.contains(&cat) {
-                                        comp.categories.push(cat);
-                                    }
+                                if let Some(cat) = parse_category(text)
+                                    && !comp.categories.contains(&cat)
+                                {
+                                    comp.categories.push(cat);
                                 }
                             }
                             "keyword" => {
@@ -373,20 +381,22 @@ impl AlpmCatalog {
                             }
                             "screenshot" | "image" => {
                                 if (text.starts_with("http://") || text.starts_with("https://"))
-                                    && (current_type == "source" || current_type.is_empty() || comp.screenshots.is_empty())
+                                    && (current_type == "source"
+                                        || current_type.is_empty()
+                                        || comp.screenshots.is_empty())
+                                    && !comp.screenshots.contains(&text.to_string())
                                 {
-                                    if !comp.screenshots.contains(&text.to_string()) {
-                                        comp.screenshots.push(text.to_string());
-                                    }
+                                    comp.screenshots.push(text.to_string());
                                 }
                             }
-                            "icon" => {
-                                if !text.is_empty() {
-                                    if current_type == "stock" {
-                                        comp.icon = Some(PackageIcon::Themed(text.to_string()));
-                                    } else if current_type == "cached" {
-                                        let clean_icon = if let Some((_, icon_part)) = text.split_once('_') {
-                                            icon_part.strip_suffix(".jxl")
+                            "icon" if !text.is_empty() => {
+                                if current_type == "stock" {
+                                    comp.icon = Some(PackageIcon::Themed(text.to_string()));
+                                } else if current_type == "cached" {
+                                    let clean_icon =
+                                        if let Some((_, icon_part)) = text.split_once('_') {
+                                            icon_part
+                                                .strip_suffix(".jxl")
                                                 .or_else(|| icon_part.strip_suffix(".png"))
                                                 .or_else(|| icon_part.strip_suffix(".svg"))
                                                 .unwrap_or(icon_part)
@@ -396,15 +406,16 @@ impl AlpmCatalog {
                                                 .or_else(|| text.strip_suffix(".svg"))
                                                 .unwrap_or(text)
                                         };
-                                        comp.icon_cached_file = Some(text.to_string());
-                                        comp.icon_theme_name = Some(clean_icon.to_string());
-                                    } else if current_type == "remote" && (text.starts_with("http://") || text.starts_with("https://")) {
-                                        if comp.icon.is_none() {
-                                            comp.icon = Some(PackageIcon::RemoteUrl(text.to_string()));
-                                        }
-                                    } else if comp.icon.is_none() && !text.contains('/') {
-                                        comp.icon = Some(PackageIcon::Themed(text.to_string()));
+                                    comp.icon_cached_file = Some(text.to_string());
+                                    comp.icon_theme_name = Some(clean_icon.to_string());
+                                } else if current_type == "remote"
+                                    && (text.starts_with("http://") || text.starts_with("https://"))
+                                {
+                                    if comp.icon.is_none() {
+                                        comp.icon = Some(PackageIcon::RemoteUrl(text.to_string()));
                                     }
+                                } else if comp.icon.is_none() && !text.contains('/') {
+                                    comp.icon = Some(PackageIcon::Themed(text.to_string()));
                                 }
                             }
                             _ => {}
@@ -432,7 +443,8 @@ impl AlpmCatalog {
 
         if !comp.pkgname.is_empty() {
             self.by_pkgname.insert(comp.pkgname.clone(), comp.clone());
-            self.by_pkgname.insert(comp.pkgname.to_lowercase(), comp.clone());
+            self.by_pkgname
+                .insert(comp.pkgname.to_lowercase(), comp.clone());
         }
 
         if !comp.id.is_empty() {
@@ -442,7 +454,9 @@ impl AlpmCatalog {
             self.by_id.insert(clean.to_string(), comp.clone());
             self.by_id.insert(clean.to_lowercase(), comp.clone());
             if let Some(last) = clean.rsplit('.').next() {
-                self.by_pkgname.entry(last.to_lowercase()).or_insert_with(|| comp.clone());
+                self.by_pkgname
+                    .entry(last.to_lowercase())
+                    .or_insert_with(|| comp.clone());
             }
         }
 
@@ -453,7 +467,9 @@ impl AlpmCatalog {
             self.by_id.insert(clean.to_string(), comp.clone());
             self.by_id.insert(clean.to_lowercase(), comp.clone());
             if let Some(last) = clean.rsplit('.').next() {
-                self.by_pkgname.entry(last.to_lowercase()).or_insert_with(|| comp.clone());
+                self.by_pkgname
+                    .entry(last.to_lowercase())
+                    .or_insert_with(|| comp.clone());
             }
         }
 
@@ -464,7 +480,9 @@ impl AlpmCatalog {
             self.by_id.insert(clean.to_string(), comp.clone());
             self.by_id.insert(clean.to_lowercase(), comp.clone());
             if let Some(last) = clean.rsplit('.').next() {
-                self.by_pkgname.entry(last.to_lowercase()).or_insert_with(|| comp.clone());
+                self.by_pkgname
+                    .entry(last.to_lowercase())
+                    .or_insert_with(|| comp.clone());
             }
         }
     }
@@ -484,7 +502,10 @@ impl AlpmCatalog {
                 continue;
             }
 
-            let file_stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            let file_stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
             let Ok(content) = std::fs::read_to_string(&path) else {
                 continue;
             };
@@ -513,7 +534,9 @@ impl AlpmCatalog {
                         if let Some(s) = matcher.score(None) {
                             loc_name.update(s, v);
                         }
-                    } else if let Some(lang) = k.strip_prefix("Name[").and_then(|s| s.strip_suffix(']')) {
+                    } else if let Some(lang) =
+                        k.strip_prefix("Name[").and_then(|s| s.strip_suffix(']'))
+                    {
                         if let Some(s) = matcher.score(Some(lang)) {
                             loc_name.update(s, v);
                         }
@@ -521,7 +544,9 @@ impl AlpmCatalog {
                         if let Some(s) = matcher.score(None) {
                             loc_comment.update(s, v);
                         }
-                    } else if let Some(lang) = k.strip_prefix("Comment[").and_then(|s| s.strip_suffix(']')) {
+                    } else if let Some(lang) =
+                        k.strip_prefix("Comment[").and_then(|s| s.strip_suffix(']'))
+                    {
                         if let Some(s) = matcher.score(Some(lang)) {
                             loc_comment.update(s, v);
                         }
@@ -544,10 +569,10 @@ impl AlpmCatalog {
 
             let mut categories = Vec::new();
             for part in categories_str.split(';') {
-                if let Some(cat) = parse_category(part.trim()) {
-                    if !categories.contains(&cat) {
-                        categories.push(cat);
-                    }
+                if let Some(cat) = parse_category(part.trim())
+                    && !categories.contains(&cat)
+                {
+                    categories.push(cat);
                 }
             }
             if categories.is_empty() {
@@ -583,9 +608,15 @@ impl AlpmCatalog {
                 keywords: vec![],
             };
 
-            self.by_pkgname.entry(file_stem.to_string()).or_insert_with(|| meta.clone());
-            self.by_pkgname.entry(file_stem.to_lowercase()).or_insert_with(|| meta.clone());
-            self.by_id.entry(format!("{}.desktop", file_stem)).or_insert_with(|| meta.clone());
+            self.by_pkgname
+                .entry(file_stem.to_string())
+                .or_insert_with(|| meta.clone());
+            self.by_pkgname
+                .entry(file_stem.to_lowercase())
+                .or_insert_with(|| meta.clone());
+            self.by_id
+                .entry(format!("{}.desktop", file_stem))
+                .or_insert_with(|| meta.clone());
             self.by_id.entry(file_stem.to_string()).or_insert(meta);
         }
     }
@@ -627,7 +658,10 @@ fn get_cache_icon_dir() -> PathBuf {
     dir
 }
 
-pub fn convert_jxl_to_png(jxl_path: &Path, png_path: &Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+pub fn convert_jxl_to_png(
+    jxl_path: &Path,
+    png_path: &Path,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let img = jxl_oxide::JxlImage::builder().open(jxl_path)?;
     let render = img.render_frame(0)?;
     let fb = render.image_all_channels();
@@ -638,13 +672,31 @@ pub fn convert_jxl_to_png(jxl_path: &Path, png_path: &Path) -> Result<(), Box<dy
         for x in 0..width {
             let idx = (x + y * width) * channels;
             let r = (buf[idx].clamp(0.0, 1.0) * 255.0) as u8;
-            let g = if channels > 1 { (buf[idx + 1].clamp(0.0, 1.0) * 255.0) as u8 } else { r };
-            let b = if channels > 2 { (buf[idx + 2].clamp(0.0, 1.0) * 255.0) as u8 } else { r };
-            let a = if channels > 3 { (buf[idx + 3].clamp(0.0, 1.0) * 255.0) as u8 } else { 255 };
+            let g = if channels > 1 {
+                (buf[idx + 1].clamp(0.0, 1.0) * 255.0) as u8
+            } else {
+                r
+            };
+            let b = if channels > 2 {
+                (buf[idx + 2].clamp(0.0, 1.0) * 255.0) as u8
+            } else {
+                r
+            };
+            let a = if channels > 3 {
+                (buf[idx + 3].clamp(0.0, 1.0) * 255.0) as u8
+            } else {
+                255
+            };
             rgba.extend_from_slice(&[r, g, b, a]);
         }
     }
-    image::save_buffer(png_path, &rgba, width as u32, height as u32, image::ExtendedColorType::Rgba8)?;
+    image::save_buffer(
+        png_path,
+        &rgba,
+        width as u32,
+        height as u32,
+        image::ExtendedColorType::Rgba8,
+    )?;
     Ok(())
 }
 
@@ -677,10 +729,10 @@ fn resolve_cached_icon(base: &Path, icon_file: &str) -> Option<String> {
                     let stem = icon_file.strip_suffix(".jxl").unwrap_or(icon_file);
                     let png_candidate = cache_dir.join(format!("{stem}.png"));
                     if png_candidate.is_file() {
-                        if let Ok(meta) = png_candidate.metadata() {
-                            if meta.len() > 0 {
-                                return Some(png_candidate.to_string_lossy().to_string());
-                            }
+                        if let Ok(meta) = png_candidate.metadata()
+                            && meta.len() > 0
+                        {
+                            return Some(png_candidate.to_string_lossy().to_string());
                         }
                         // Remove 0-byte or corrupt icon file that is in the way
                         let _ = std::fs::remove_file(&png_candidate);

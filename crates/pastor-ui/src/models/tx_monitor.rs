@@ -228,8 +228,16 @@ impl TxMonitor {
                         tx
                     }
                     None => {
-                        let tx = TxObject::new(key.clone(), clean, info.package_name.clone(), info.log_message.clone());
-                        self.imp().by_key.borrow_mut().insert(key.clone(), tx.clone());
+                        let tx = TxObject::new(
+                            key.clone(),
+                            clean,
+                            info.package_name.clone(),
+                            info.log_message.clone(),
+                        );
+                        self.imp()
+                            .by_key
+                            .borrow_mut()
+                            .insert(key.clone(), tx.clone());
                         self.list().append(&tx);
                         tx
                     }

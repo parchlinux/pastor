@@ -6,10 +6,7 @@ pub enum PastorError {
     PackageNotFound(String),
 
     #[error("Backend error ({backend}): {message}")]
-    BackendError {
-        backend: String,
-        message: String,
-    },
+    BackendError { backend: String, message: String },
 
     #[error("Transaction failed: {0}")]
     TransactionFailed(String),
@@ -18,10 +15,7 @@ pub enum PastorError {
     Cancelled(String),
 
     #[error("Snapshot failed ({provider}): {message}")]
-    SnapshotFailed {
-        provider: String,
-        message: String,
-    },
+    SnapshotFailed { provider: String, message: String },
 
     #[error("Permission denied: {0}")]
     PermissionDenied(String),

@@ -1,11 +1,11 @@
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use tokio::sync::mpsc::UnboundedSender;
 use ksni::{
-    menu::{MenuItem, StandardItem},
     Handle, Status, ToolTip, Tray, TrayMethods,
+    menu::{MenuItem, StandardItem},
 };
+use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Debug, Clone)]
 pub enum AppCommand {

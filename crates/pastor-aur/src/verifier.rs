@@ -1,9 +1,9 @@
+use crate::scanner::{HeuristicScanner, ScanReport};
+use pastor_core::error::PastorError;
 use std::{
     path::Path,
     process::{Command, Stdio},
 };
-use pastor_core::error::PastorError;
-use crate::scanner::{HeuristicScanner, ScanReport};
 
 pub struct ArtifactVerifier;
 

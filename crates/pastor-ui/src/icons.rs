@@ -1,5 +1,5 @@
-use gtk4::gdk::Display;
 use gtk4::IconTheme;
+use gtk4::gdk::Display;
 use pastor_core::PackageCategory;
 
 /// Standardized icon scale across all views (VIS-001)
@@ -144,9 +144,7 @@ pub fn category_icon(cat: PackageCategory) -> String {
             "starred-symbolic",
             "emblem-favorite",
         ]),
-        PackageCategory::ParchPicks => {
-            resolve_icon(&["starred-symbolic", "star-new-symbolic"])
-        }
+        PackageCategory::ParchPicks => resolve_icon(&["starred-symbolic", "star-new-symbolic"]),
         PackageCategory::Development => resolve_icon(&[
             "applications-engineering-symbolic",
             "applications-development-symbolic",
@@ -156,10 +154,9 @@ pub fn category_icon(cat: PackageCategory) -> String {
         PackageCategory::Games => {
             resolve_icon(&["applications-games-symbolic", "applications-games"])
         }
-        PackageCategory::Graphics => resolve_icon(&[
-            "applications-graphics-symbolic",
-            "applications-graphics",
-        ]),
+        PackageCategory::Graphics => {
+            resolve_icon(&["applications-graphics-symbolic", "applications-graphics"])
+        }
         PackageCategory::Internet => resolve_icon(&[
             "web-browser-symbolic",
             "applications-internet-symbolic",
@@ -181,10 +178,9 @@ pub fn category_icon(cat: PackageCategory) -> String {
         PackageCategory::Android => {
             resolve_icon(&["phone-symbolic", "smartphone-symbolic", "phone"])
         }
-        PackageCategory::Utilities => resolve_icon(&[
-            "applications-utilities-symbolic",
-            "applications-utilities",
-        ]),
+        PackageCategory::Utilities => {
+            resolve_icon(&["applications-utilities-symbolic", "applications-utilities"])
+        }
     }
 }
 

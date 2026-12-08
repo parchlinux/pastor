@@ -201,7 +201,10 @@ impl Package {
     }
 
     pub fn is_installed(&self) -> bool {
-        matches!(self.state, PackageState::Installed | PackageState::UpdateAvailable)
+        matches!(
+            self.state,
+            PackageState::Installed | PackageState::UpdateAvailable
+        )
     }
 
     pub fn formatted_installed_size(&self) -> Option<String> {
@@ -300,13 +303,17 @@ impl ModuleConfig {
         if (lower == "core" || lower == "extra" || lower == "multilib") && !self.enable_arch {
             return false;
         }
-        !self.disabled_alpm_repos.iter().any(|r| r.eq_ignore_ascii_case(repo))
+        !self
+            .disabled_alpm_repos
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(repo))
     }
 
     pub fn set_repo_enabled(&mut self, repo: &str, enabled: bool) {
         let lower = repo.to_ascii_lowercase();
         if enabled {
-            self.disabled_alpm_repos.retain(|r| !r.eq_ignore_ascii_case(repo));
+            self.disabled_alpm_repos
+                .retain(|r| !r.eq_ignore_ascii_case(repo));
             if lower == "world" {
                 self.enable_parch_world = true;
             } else if lower == "void" {
@@ -315,7 +322,11 @@ impl ModuleConfig {
                 self.enable_arch = true;
             }
         } else {
-            if !self.disabled_alpm_repos.iter().any(|r| r.eq_ignore_ascii_case(repo)) {
+            if !self
+                .disabled_alpm_repos
+                .iter()
+                .any(|r| r.eq_ignore_ascii_case(repo))
+            {
                 self.disabled_alpm_repos.push(repo.to_string());
             }
             if lower == "world" {
@@ -324,7 +335,11 @@ impl ModuleConfig {
                 self.enable_parch_void = false;
             } else if lower == "core" || lower == "extra" || lower == "multilib" {
                 let arch_repos = ["core", "extra", "multilib"];
-                if arch_repos.iter().all(|r| self.disabled_alpm_repos.iter().any(|d| d.eq_ignore_ascii_case(r))) {
+                if arch_repos.iter().all(|r| {
+                    self.disabled_alpm_repos
+                        .iter()
+                        .any(|d| d.eq_ignore_ascii_case(r))
+                }) {
                     self.enable_arch = false;
                 }
             }
@@ -348,7 +363,7 @@ impl ModuleConfig {
             0 => Some(std::time::Duration::from_secs(86400)), // Daily
             1 => Some(std::time::Duration::from_secs(21600)), // 6 Hours
             2 => Some(std::time::Duration::from_secs(604800)), // Weekly
-            _ => None, // Manual only
+            _ => None,                                        // Manual only
         }
     }
 
@@ -378,17 +393,19 @@ impl ModuleConfig {
 
     pub fn load() -> Self {
         let path = Self::config_path();
-        if path.is_file() {
-            match std::fs::read_to_string(&path) {
-                Ok(content) => match serde_json::from_str::<Self>(&content) {
-                    Ok(config) => return config,
-                    Err(e) => {
-                        tracing::warn!("Failed to parse config.json, backing up corrupted file: {e}");
-                        let backup = path.with_extension(format!("corrupted.{}.bak", chrono::Utc::now().timestamp()));
-                        let _ = std::fs::copy(&path, &backup);
-                    }
-                },
-                Err(_) => {}
+        if path.is_file()
+            && let Ok(content) = std::fs::read_to_string(&path)
+        {
+            match serde_json::from_str::<Self>(&content) {
+                Ok(config) => return config,
+                Err(e) => {
+                    tracing::warn!("Failed to parse config.json, backing up corrupted file: {e}");
+                    let backup = path.with_extension(format!(
+                        "corrupted.{}.bak",
+                        chrono::Utc::now().timestamp()
+                    ));
+                    let _ = std::fs::copy(&path, &backup);
+                }
             }
         }
         Self::default()
@@ -399,8 +416,7 @@ impl ModuleConfig {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         // CONC-002: Atomic write via temporary file and rename
         let tmp_path = path.with_extension(format!("tmp.{}", std::process::id()));
         std::fs::write(&tmp_path, json)?;
@@ -452,4 +468,3 @@ mod tests {
         assert!(!cfg.is_repo_enabled("extra"));
     }
 }
-

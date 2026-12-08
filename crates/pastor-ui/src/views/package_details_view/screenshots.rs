@@ -73,15 +73,20 @@ pub fn create_screenshot_widget(url: &str) -> gtk4::Widget {
 
         gtk4::glib::spawn_future_local(async move {
             let target_for_thread = target_file.clone();
-            let res = tokio::task::spawn_blocking(move || -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-                let resp = ureq::get(&url_string).timeout(std::time::Duration::from_secs(8)).call()?;
-                let mut reader = resp.into_reader();
-                let tmp_file = target_for_thread.with_extension("tmp");
-                let mut f = std::fs::File::create(&tmp_file)?;
-                std::io::copy(&mut reader, &mut f)?;
-                std::fs::rename(&tmp_file, &target_for_thread)?;
-                Ok(())
-            }).await;
+            let res = tokio::task::spawn_blocking(
+                move || -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                    let resp = ureq::get(&url_string)
+                        .timeout(std::time::Duration::from_secs(8))
+                        .call()?;
+                    let mut reader = resp.into_reader();
+                    let tmp_file = target_for_thread.with_extension("tmp");
+                    let mut f = std::fs::File::create(&tmp_file)?;
+                    std::io::copy(&mut reader, &mut f)?;
+                    std::fs::rename(&tmp_file, &target_for_thread)?;
+                    Ok(())
+                },
+            )
+            .await;
 
             if let Ok(Ok(())) = res {
                 pic_clone.set_filename(Some(&target_file));

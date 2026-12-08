@@ -1,6 +1,6 @@
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PacnewKind {
@@ -56,16 +56,20 @@ pub struct DoctorReport {
 impl DoctorReport {
     pub fn is_healthy(&self) -> bool {
         self.pacnew_files.is_empty()
-            && self.database_lock.as_ref().map_or(true, |l| !l.exists || !l.is_stale)
+            && self
+                .database_lock
+                .as_ref()
+                .is_none_or(|l| !l.exists || !l.is_stale)
             && self.orphan_packages.is_empty()
     }
 
     pub fn total_issues_count(&self) -> usize {
         let mut count = self.pacnew_files.len() + self.orphan_packages.len();
-        if let Some(l) = &self.database_lock {
-            if l.exists && l.is_stale {
-                count += 1;
-            }
+        if let Some(l) = &self.database_lock
+            && l.exists
+            && l.is_stale
+        {
+            count += 1;
         }
         count
     }
@@ -302,7 +306,8 @@ pub fn generate_diff(original: impl AsRef<Path>, candidate: impl AsRef<Path>) ->
         Ok(out) => {
             let s = String::from_utf8_lossy(&out.stdout).to_string();
             if s.trim().is_empty() {
-                "(No differences found between current configuration and candidate file)".to_string()
+                "(No differences found between current configuration and candidate file)"
+                    .to_string()
             } else {
                 s
             }
@@ -317,14 +322,22 @@ mod tests {
     use std::fs::File;
 
     fn make_test_dir(label: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pastor_test_{label}_{}_{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let dir = std::env::temp_dir().join(format!(
+            "pastor_test_{label}_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
     #[test]
     fn test_parse_pacman_pkg_filename() {
-        let (name, ver) = parse_pacman_pkg_filename("linux-6.10.10.arch1-1-x86_64.pkg.tar.zst").unwrap();
+        let (name, ver) =
+            parse_pacman_pkg_filename("linux-6.10.10.arch1-1-x86_64.pkg.tar.zst").unwrap();
         assert_eq!(name, "linux");
         assert_eq!(ver, "6.10.10.arch1-1-x86_64");
 
@@ -349,11 +362,17 @@ mod tests {
         let results = scan_pacnew_files(&etc);
         assert_eq!(results.len(), 2);
 
-        let pacnew = results.iter().find(|r| r.kind == PacnewKind::Pacnew).unwrap();
+        let pacnew = results
+            .iter()
+            .find(|r| r.kind == PacnewKind::Pacnew)
+            .unwrap();
         assert_eq!(pacnew.original_path, etc.join("pacman.conf"));
         assert!(pacnew.original_exists);
 
-        let pacsave = results.iter().find(|r| r.kind == PacnewKind::Pacsave).unwrap();
+        let pacsave = results
+            .iter()
+            .find(|r| r.kind == PacnewKind::Pacsave)
+            .unwrap();
         assert_eq!(pacsave.original_path, etc.join("nginx.conf"));
         assert!(!pacsave.original_exists);
 

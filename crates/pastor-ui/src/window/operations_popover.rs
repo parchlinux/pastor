@@ -22,9 +22,7 @@ pub fn create_operations_popover(
     let header_ops_circle = CircularProgress::new(22);
     header_ops_btn.set_child(Some(header_ops_circle.widget()));
 
-    let header_ops_popover = gtk4::Popover::builder()
-        .autohide(true)
-        .build();
+    let header_ops_popover = gtk4::Popover::builder().autohide(true).build();
     header_ops_popover.set_parent(&header_ops_btn);
 
     {
@@ -161,7 +159,12 @@ pub fn create_operations_popover(
             let avg_frac = (total_frac / active.len() as f32) as f64;
             circle.set_fraction(avg_frac);
             let pct = (avg_frac * 100.0).round() as u32;
-            sub_lbl.set_text(&format!("{} {} ({}%)", active.len(), pastor_core::tr("operations active"), pct));
+            sub_lbl.set_text(&format!(
+                "{} {} ({}%)",
+                active.len(),
+                pastor_core::tr("operations active"),
+                pct
+            ));
 
             // Clear and rebuild rows
             while let Some(child) = list.first_child() {
@@ -169,9 +172,7 @@ pub fn create_operations_popover(
             }
 
             for item in &active {
-                let row = gtk4::ListBoxRow::builder()
-                    .activatable(true)
-                    .build();
+                let row = gtk4::ListBoxRow::builder().activatable(true).build();
 
                 let hbox = gtk4::Box::builder()
                     .orientation(gtk4::Orientation::Horizontal)
@@ -203,7 +204,11 @@ pub fn create_operations_popover(
                 vbox.append(&name_lbl);
 
                 let sub_text = if !item.log_message.trim().is_empty() {
-                    format!("{}% • {}", (item.progress_fraction * 100.0) as u32, item.log_message.trim())
+                    format!(
+                        "{}% • {}",
+                        (item.progress_fraction * 100.0) as u32,
+                        item.log_message.trim()
+                    )
                 } else {
                     format!("{}%", (item.progress_fraction * 100.0) as u32)
                 };

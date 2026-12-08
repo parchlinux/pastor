@@ -79,7 +79,10 @@ pub struct InstalledAppImage {
 
 /// Generates normalized search candidate names from an AppImage's metadata
 /// to discover Official Repository, Flatpak, or AUR alternatives.
-pub fn search_candidates_for_appimage(meta: &AppImageMetadata, filename: Option<&str>) -> Vec<String> {
+pub fn search_candidates_for_appimage(
+    meta: &AppImageMetadata,
+    filename: Option<&str>,
+) -> Vec<String> {
     let mut queries = Vec::new();
     let mut seen = BTreeSet::new();
     let mut push_unique = |s: String| {

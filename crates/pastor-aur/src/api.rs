@@ -77,16 +77,19 @@ impl AurClient {
                     message: format!("AUR RPC search request failed: {e}"),
                 })?;
 
-            let parsed: AurRpcResponse = resp.into_json().map_err(|e| PastorError::BackendError {
-                backend: "aur".into(),
-                message: format!("Failed to parse AUR RPC search response: {e}"),
-            })?;
+            let parsed: AurRpcResponse =
+                resp.into_json().map_err(|e| PastorError::BackendError {
+                    backend: "aur".into(),
+                    message: format!("Failed to parse AUR RPC search response: {e}"),
+                })?;
 
             let mut results = parsed.results;
             results.sort_by(|a, b| {
                 let pop_b = b.popularity.unwrap_or(0.0);
                 let pop_a = a.popularity.unwrap_or(0.0);
-                pop_b.partial_cmp(&pop_a).unwrap_or(std::cmp::Ordering::Equal)
+                pop_b
+                    .partial_cmp(&pop_a)
+                    .unwrap_or(std::cmp::Ordering::Equal)
                     .then_with(|| b.num_votes.unwrap_or(0).cmp(&a.num_votes.unwrap_or(0)))
             });
 
@@ -117,10 +120,11 @@ impl AurClient {
                     message: format!("AUR RPC info request failed: {e}"),
                 })?;
 
-            let parsed: AurRpcResponse = resp.into_json().map_err(|e| PastorError::BackendError {
-                backend: "aur".into(),
-                message: format!("Failed to parse AUR RPC info response: {e}"),
-            })?;
+            let parsed: AurRpcResponse =
+                resp.into_json().map_err(|e| PastorError::BackendError {
+                    backend: "aur".into(),
+                    message: format!("Failed to parse AUR RPC info response: {e}"),
+                })?;
 
             Ok(parsed.results.into_iter().next())
         })
@@ -131,7 +135,10 @@ impl AurClient {
         })?
     }
 
-    pub async fn multi_info(&self, package_names: &[String]) -> Result<Vec<AurRpcPackage>, PastorError> {
+    pub async fn multi_info(
+        &self,
+        package_names: &[String],
+    ) -> Result<Vec<AurRpcPackage>, PastorError> {
         if package_names.is_empty() {
             return Ok(vec![]);
         }
@@ -162,10 +169,11 @@ impl AurClient {
                         message: format!("AUR RPC multiinfo request failed: {e}"),
                     })?;
 
-                let parsed: AurRpcResponse = resp.into_json().map_err(|e| PastorError::BackendError {
-                    backend: "aur".into(),
-                    message: format!("Failed to parse AUR RPC multiinfo response: {e}"),
-                })?;
+                let parsed: AurRpcResponse =
+                    resp.into_json().map_err(|e| PastorError::BackendError {
+                        backend: "aur".into(),
+                        message: format!("Failed to parse AUR RPC multiinfo response: {e}"),
+                    })?;
 
                 all_results.extend(parsed.results);
             }
@@ -206,7 +214,9 @@ pub fn rpc_pkg_to_package(rpc: AurRpcPackage, installed_ver: Option<String>) -> 
         display_name: Some(rpc.name.clone()),
         version: rpc.version,
         installed_version: installed_ver,
-        summary: rpc.description.unwrap_or_else(|| "AUR Community Package".to_string()),
+        summary: rpc
+            .description
+            .unwrap_or_else(|| "AUR Community Package".to_string()),
         description: None,
         icon: Some(PackageIcon::Themed("package-x-generic".to_string())),
         screenshots: Vec::new(),

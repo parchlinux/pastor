@@ -1,13 +1,13 @@
-use std::sync::Arc;
 use adw::prelude::*;
 use gtk4::glib;
-use pastor_core::{format_size, tr, DoctorReport, PacnewFile, TransactionEvent};
+use pastor_core::{DoctorReport, PacnewFile, TxEventReceiver, format_size, tr};
 use pastor_store::Store;
+use std::sync::Arc;
 
 pub fn create_doctor_view(
     store: Store,
     _on_back: impl Fn() + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<TransactionEvent>) + 'static + Clone,
+    on_transaction_start: impl Fn(TxEventReceiver) + 'static + Clone,
 ) -> gtk4::Widget {
     let scrolled = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -45,7 +45,9 @@ pub fn create_doctor_view(
         .build();
 
     let subtitle_lbl = gtk4::Label::builder()
-        .label(tr("System health, configuration drift, and maintenance diagnostics"))
+        .label(tr(
+            "System health, configuration drift, and maintenance diagnostics",
+        ))
         .css_classes(["dim-label", "caption", "doctor-header-subtitle"])
         .halign(gtk4::Align::Start)
         .wrap(true)
@@ -76,7 +78,9 @@ pub fn create_doctor_view(
     // Group 1: Configuration Drift (.pacnew & .pacsave)
     let pacnew_group = adw::PreferencesGroup::builder()
         .title(tr("Configuration Drift (.pacnew)"))
-        .description(tr("Upstream package updates that installed new configuration templates"))
+        .description(tr(
+            "Upstream package updates that installed new configuration templates",
+        ))
         .build();
     let pacnew_list = gtk4::ListBox::builder()
         .selection_mode(gtk4::SelectionMode::None)
@@ -88,7 +92,9 @@ pub fn create_doctor_view(
     // Group 2: Orphaned Packages
     let orphan_group = adw::PreferencesGroup::builder()
         .title(tr("Orphaned Packages"))
-        .description(tr("Unneeded dependencies that are no longer required by any installed package"))
+        .description(tr(
+            "Unneeded dependencies that are no longer required by any installed package",
+        ))
         .build();
     let orphan_list = gtk4::ListBox::builder()
         .selection_mode(gtk4::SelectionMode::None)
@@ -100,7 +106,9 @@ pub fn create_doctor_view(
     // Group 3: Package Cache & Storage
     let cache_group = adw::PreferencesGroup::builder()
         .title(tr("Package Cache Storage"))
-        .description(tr("Arch Linux package archives stored in /var/cache/pacman/pkg"))
+        .description(tr(
+            "Arch Linux package archives stored in /var/cache/pacman/pkg",
+        ))
         .build();
     let cache_list = gtk4::ListBox::builder()
         .selection_mode(gtk4::SelectionMode::None)
@@ -153,7 +161,7 @@ pub fn create_doctor_view(
             let root_w = root_widget.clone();
             let on_tx_c = on_tx.clone();
 
-            b.set_title(&tr("Scanning system health and configuration status…"));
+            b.set_title(tr("Scanning system health and configuration status…"));
             b.set_revealed(true);
 
             glib::spawn_future_local(async move {
@@ -161,12 +169,14 @@ pub fn create_doctor_view(
                 populate_doctor_view(
                     &report,
                     &s,
-                    &b,
-                    &p_list,
-                    &o_list,
-                    &c_list,
-                    &l_group,
-                    &l_list,
+                    DoctorWidgets {
+                        banner: &b,
+                        pacnew_list: &p_list,
+                        orphan_list: &o_list,
+                        cache_list: &c_list,
+                        lock_group: &l_group,
+                        lock_list: &l_list,
+                    },
                     &root_w,
                     on_tx_c,
                 );
@@ -185,24 +195,43 @@ pub fn create_doctor_view(
     scrolled.upcast()
 }
 
+/// The widget set the doctor report is rendered into, grouped so the
+/// populate/refresh calls pass a single object around.
+pub struct DoctorWidgets<'a> {
+    pub banner: &'a adw::Banner,
+    pub pacnew_list: &'a gtk4::ListBox,
+    pub orphan_list: &'a gtk4::ListBox,
+    pub cache_list: &'a gtk4::ListBox,
+    pub lock_group: &'a adw::PreferencesGroup,
+    pub lock_list: &'a gtk4::ListBox,
+}
+
 fn populate_doctor_view(
     report: &DoctorReport,
     store: &Store,
-    banner: &adw::Banner,
-    pacnew_list: &gtk4::ListBox,
-    orphan_list: &gtk4::ListBox,
-    cache_list: &gtk4::ListBox,
-    lock_group: &adw::PreferencesGroup,
-    lock_list: &gtk4::ListBox,
+    widgets: DoctorWidgets<'_>,
     parent_widget: &gtk4::ScrolledWindow,
-    on_tx_start: impl Fn(tokio::sync::mpsc::Receiver<TransactionEvent>) + 'static + Clone,
+    on_tx_start: impl Fn(TxEventReceiver) + 'static + Clone,
 ) {
+    let DoctorWidgets {
+        banner,
+        pacnew_list,
+        orphan_list,
+        cache_list,
+        lock_group,
+        lock_list,
+    } = widgets;
     // 1. Update Banner
     let issues = report.total_issues_count();
     if issues == 0 {
-        banner.set_title(&tr("System is healthy: No configuration drift, stale locks, or orphaned packages detected."));
+        banner.set_title(tr("System is healthy: No configuration drift, stale locks, or orphaned packages detected."));
     } else {
-        banner.set_title(&format!("{} {} {}", tr("Parch Doctor found"), issues, tr("items requiring review.")));
+        banner.set_title(&format!(
+            "{} {} {}",
+            tr("Parch Doctor found"),
+            issues,
+            tr("items requiring review.")
+        ));
     }
     banner.set_revealed(true);
 
@@ -231,15 +260,25 @@ fn populate_doctor_view(
     if report.orphan_packages.is_empty() {
         let row = adw::ActionRow::builder()
             .title(tr("No orphaned packages found"))
-            .subtitle(tr("All installed packages are required by the system or explicitly tracked"))
+            .subtitle(tr(
+                "All installed packages are required by the system or explicitly tracked",
+            ))
             .sensitive(false)
             .build();
         orphan_list.append(&row);
     } else {
         let total_size: u64 = report.orphan_packages.iter().map(|p| p.size_bytes).sum();
         let header_row = adw::ActionRow::builder()
-            .title(format!("{} {}", report.orphan_packages.len(), tr("orphans detected")))
-            .subtitle(format!("{}: {}", tr("Total reclaimable space"), format_size(total_size)))
+            .title(format!(
+                "{} {}",
+                report.orphan_packages.len(),
+                tr("orphans detected")
+            ))
+            .subtitle(format!(
+                "{}: {}",
+                tr("Total reclaimable space"),
+                format_size(total_size)
+            ))
             .title_lines(1)
             .subtitle_lines(2)
             .build();
@@ -258,8 +297,8 @@ fn populate_doctor_view(
             let on_tx = on_tx_c.clone();
             show_repair_confirmation(
                 &p_w,
-                &tr("Remove Orphaned Packages?"),
-                &tr("These packages were installed as dependencies but are no longer needed by any installed software."),
+                tr("Remove Orphaned Packages?"),
+                tr("These packages were installed as dependencies but are no longer needed by any installed software."),
                 true,
                 move |take_snapshot| {
                     glib::spawn_future_local(async move {
@@ -279,7 +318,11 @@ fn populate_doctor_view(
         for orphan in &report.orphan_packages {
             let row = adw::ActionRow::builder()
                 .title(&orphan.name)
-                .subtitle(format!("{} ({})", orphan.version, format_size(orphan.size_bytes)))
+                .subtitle(format!(
+                    "{} ({})",
+                    orphan.version,
+                    format_size(orphan.size_bytes)
+                ))
                 .build();
             orphan_list.append(&row);
         }
@@ -327,8 +370,8 @@ fn populate_doctor_view(
             let s = s_c.clone();
             show_repair_confirmation(
                 &p_w,
-                &tr("Clean Package Cache?"),
-                &tr("This will remove obsolete cached package tarballs, keeping the two latest versions for safe rollbacks."),
+                tr("Clean Package Cache?"),
+                tr("This will remove obsolete cached package tarballs, keeping the two latest versions for safe rollbacks."),
                 false,
                 move |_| {
                     glib::spawn_future_local(async move {
@@ -355,7 +398,12 @@ fn populate_doctor_view(
                     tr("Database Lock Active")
                 })
                 .subtitle(if let Some(proc) = &lock.process_name {
-                    format!("{}: {} (PID: {})", tr("Held by process"), proc, lock.active_pid.unwrap_or(0))
+                    format!(
+                        "{}: {} (PID: {})",
+                        tr("Held by process"),
+                        proc,
+                        lock.active_pid.unwrap_or(0)
+                    )
                 } else {
                     tr("No running pacman process detected. Safe to remove.").to_string()
                 })
@@ -376,8 +424,8 @@ fn populate_doctor_view(
                     let s = s_c.clone();
                     show_repair_confirmation(
                         &p_w,
-                        &tr("Remove Database Lock?"),
-                        &tr("This will delete /var/lib/pacman/db.lck so new package installations can proceed."),
+                        tr("Remove Database Lock?"),
+                        tr("This will delete /var/lib/pacman/db.lck so new package installations can proceed."),
                         false,
                         move |_| {
                             glib::spawn_future_local(async move {
@@ -499,7 +547,7 @@ fn create_pacnew_row(
         show_repair_confirmation(
             &p_rep,
             &format!("{}: {}", tr("Replace Configuration"), name),
-            &tr("This will overwrite your existing configuration file with the new package template."),
+            tr("This will overwrite your existing configuration file with the new package template."),
             true,
             move |take_snapshot| {
                 glib::spawn_future_local(async move {
@@ -532,18 +580,20 @@ fn show_repair_confirmation(
         .modal(true)
         .build();
 
-    if let Some(root) = parent.root() {
-        if let Ok(w) = root.downcast::<gtk4::Window>() {
-            dialog.set_transient_for(Some(&w));
-        }
+    if let Some(root) = parent.root()
+        && let Ok(w) = root.downcast::<gtk4::Window>()
+    {
+        dialog.set_transient_for(Some(&w));
     }
 
-    dialog.add_response("cancel", &tr("Cancel"));
-    dialog.add_response("confirm", &tr("Proceed"));
+    dialog.add_response("cancel", tr("Cancel"));
+    dialog.add_response("confirm", tr("Proceed"));
     dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
 
     let check = gtk4::CheckButton::builder()
-        .label(tr("Create Btrfs system restore point before applying changes"))
+        .label(tr(
+            "Create Btrfs system restore point before applying changes",
+        ))
         .active(has_snapshots)
         .visible(has_snapshots)
         .halign(gtk4::Align::Start)
@@ -571,16 +621,18 @@ mod tests {
 
     #[test]
     fn test_doctor_view_min_width() {
-        if !gtk4::is_initialized_main_thread() {
-            if gtk4::is_initialized() || gtk4::init().is_err() {
-                return;
-            }
+        if !gtk4::is_initialized_main_thread() && (gtk4::is_initialized() || gtk4::init().is_err())
+        {
+            return;
         }
         let store = Store::empty();
         let view = create_doctor_view(store.clone(), || {}, |_| {});
 
         let (min_w, _, _, _) = view.measure(gtk4::Orientation::Horizontal, -1);
-        assert!(min_w <= 360, "DoctorView requested {min_w}px which exceeds 360px mobile width");
+        assert!(
+            min_w <= 360,
+            "DoctorView requested {min_w}px which exceeds 360px mobile width"
+        );
 
         // Test with full issues populated
         let report = DoctorReport {
@@ -616,14 +668,12 @@ mod tests {
                 flatpak_unused_count: 0,
                 flatpak_unused_bytes: 0,
             },
-            orphan_packages: vec![
-                pastor_core::OrphanPackage {
-                    name: "libverylongorphanpackagename-extra-debug".to_string(),
-                    version: "1.2.3.4-5".to_string(),
-                    size_bytes: 45 * 1024 * 1024,
-                    description: "A test orphan package".to_string(),
-                },
-            ],
+            orphan_packages: vec![pastor_core::OrphanPackage {
+                name: "libverylongorphanpackagename-extra-debug".to_string(),
+                version: "1.2.3.4-5".to_string(),
+                size_bytes: 45 * 1024 * 1024,
+                description: "A test orphan package".to_string(),
+            }],
         };
 
         let banner = adw::Banner::new("test");
@@ -637,12 +687,14 @@ mod tests {
         populate_doctor_view(
             &report,
             &store,
-            &banner,
-            &pacnew_list,
-            &orphan_list,
-            &cache_list,
-            &lock_group,
-            &lock_list,
+            DoctorWidgets {
+                banner: &banner,
+                pacnew_list: &pacnew_list,
+                orphan_list: &orphan_list,
+                cache_list: &cache_list,
+                lock_group: &lock_group,
+                lock_list: &lock_list,
+            },
             &parent,
             |_| {},
         );
@@ -658,4 +710,3 @@ mod tests {
         assert!(l_min <= 360, "lock_list min width {l_min} exceeds 360px!");
     }
 }
-

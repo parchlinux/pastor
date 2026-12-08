@@ -8,10 +8,10 @@ use pastor_store::Store;
 use tokio::sync::Mutex;
 
 use crate::{
-    indicator::{spawn_indicator, AppCommand, IndicatorState},
+    indicator::{AppCommand, IndicatorState, spawn_indicator},
     notifications::{send_updates_notification, withdraw_updates_notification},
     styles::APP_CSS,
-    update_checker::{spawn_update_checker, UpdateCheckerOptions},
+    update_checker::{UpdateCheckerOptions, spawn_update_checker},
     window::MainWindow,
 };
 
@@ -23,7 +23,9 @@ impl Application {
     pub fn new() -> Self {
         let app = adw::Application::builder()
             .application_id("com.parchlinux.pastor")
-            .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE | gio::ApplicationFlags::HANDLES_OPEN)
+            .flags(
+                gio::ApplicationFlags::HANDLES_COMMAND_LINE | gio::ApplicationFlags::HANDLES_OPEN,
+            )
             .build();
 
         let store = Store::new();
@@ -258,7 +260,10 @@ impl Application {
                         if let Some(val) = args.get(i + 1) {
                             requested_lang = Some(val.clone());
                         }
-                    } else if let Some(val) = arg.strip_prefix("--lang=").or_else(|| arg.strip_prefix("--locale=")) {
+                    } else if let Some(val) = arg
+                        .strip_prefix("--lang=")
+                        .or_else(|| arg.strip_prefix("--locale="))
+                    {
                         requested_lang = Some(val.to_string());
                     }
                 }
@@ -276,14 +281,14 @@ impl Application {
                     }
                 }
 
-                if requested_lang.is_none() {
-                    if let Some(val) = cmdline.getenv("LANGUAGE") {
-                        for part in val.split(':') {
-                            let clean = pastor_core::clean_locale(part.trim());
-                            if !clean.is_empty() && clean != "C" && clean != "POSIX" {
-                                requested_lang = Some(clean);
-                                break;
-                            }
+                if requested_lang.is_none()
+                    && let Some(val) = cmdline.getenv("LANGUAGE")
+                {
+                    for part in val.split(':') {
+                        let clean = pastor_core::clean_locale(part.trim());
+                        if !clean.is_empty() && clean != "C" && clean != "POSIX" {
+                            requested_lang = Some(clean);
+                            break;
                         }
                     }
                 }
@@ -309,11 +314,15 @@ impl Application {
                     println!("Options:");
                     println!("  --hidden, --indicator  Start minimized to system tray");
                     println!("  --updates              Open directly to Updates view");
-                    println!("  --check-updates        Trigger an immediate background update check");
+                    println!(
+                        "  --check-updates        Trigger an immediate background update check"
+                    );
                     println!("  -v, --version          Print version information");
                     println!("  -h, --help             Print this help message\n");
                     println!("Supported URIs & Subcommands:");
-                    println!("  pastor://install/<pkg> Open package details and offer installation");
+                    println!(
+                        "  pastor://install/<pkg> Open package details and offer installation"
+                    );
                     println!("  pastor://details/<pkg> View package information");
                     println!("  pastor://search/<term> Search repositories, AUR, and Flatpaks");
                     println!("  pastor://updates       Open updates page");
@@ -431,10 +440,8 @@ fn ensure_default_package_handlers() {
             }
         };
 
-        if should_set {
-            if let Err(e) = app_info.set_as_default_for_type(mime) {
-                tracing::debug!("Could not set default handler for {mime}: {e}");
-            }
+        if should_set && let Err(e) = app_info.set_as_default_for_type(mime) {
+            tracing::debug!("Could not set default handler for {mime}: {e}");
         }
     }
 }

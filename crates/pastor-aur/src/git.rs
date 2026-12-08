@@ -1,8 +1,5 @@
-use std::{
-    path::PathBuf,
-    process::Command,
-};
 use pastor_core::error::PastorError;
+use std::{path::PathBuf, process::Command};
 
 pub struct AurGitRepo {
     pub package_name: String,
@@ -17,7 +14,9 @@ pub fn validate_package_name(name: &str) -> Result<(), PastorError> {
             message: format!("Invalid package name length: '{}'", name),
         });
     }
-    if !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '@' || c == '+' || c == '.' || c == '-') {
+    if !trimmed.chars().all(|c| {
+        c.is_ascii_alphanumeric() || c == '_' || c == '@' || c == '+' || c == '.' || c == '-'
+    }) {
         return Err(PastorError::BackendError {
             backend: "aur".into(),
             message: format!("Package name '{}' contains illegal characters", name),
@@ -26,7 +25,10 @@ pub fn validate_package_name(name: &str) -> Result<(), PastorError> {
     if trimmed.contains("..") || trimmed.starts_with('.') || trimmed.starts_with('-') {
         return Err(PastorError::BackendError {
             backend: "aur".into(),
-            message: format!("Package name '{}' contains invalid directory navigation", name),
+            message: format!(
+                "Package name '{}' contains invalid directory navigation",
+                name
+            ),
         });
     }
     Ok(())
@@ -138,15 +140,14 @@ impl AurGitRepo {
         if let Some(parent) = self.repo_dir.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        tracing::info!("Cloning AUR repository for {} from {}", self.package_name, repo_url);
+        tracing::info!(
+            "Cloning AUR repository for {} from {}",
+            self.package_name,
+            repo_url
+        );
         let target_dir = self.repo_dir.to_string_lossy().to_string();
         let status = Command::new("git")
-            .args([
-                "clone",
-                "--depth=50",
-                repo_url,
-                &target_dir,
-            ])
+            .args(["clone", "--depth=50", repo_url, &target_dir])
             .status()
             .map_err(|e| {
                 let _ = std::fs::remove_dir_all(&self.repo_dir);

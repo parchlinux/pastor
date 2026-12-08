@@ -7,8 +7,8 @@ use std::{
 
 use flate2::read::GzDecoder;
 use pastor_core::{
-    cleanup_stale_caches, pastor_cache_dir, LocaleMatcher, LocalizedDescription, LocalizedField,
-    PackageCategory, PackageIcon,
+    LocaleMatcher, LocalizedDescription, LocalizedField, PackageCategory, PackageIcon,
+    cleanup_stale_caches, pastor_cache_dir, read_cache_file, write_cache_file,
 };
 use quick_xml::{events::Event, reader::Reader};
 use serde::{Deserialize, Serialize};
@@ -48,7 +48,9 @@ impl AppstreamComponent {
         if let (Some(base), Some(icon_file)) = (icons_base, &self.icon_filename) {
             let path128 = base.join("128x128").join(icon_file);
             if path128.is_file() {
-                return Some(PackageIcon::LocalPath(path128.to_string_lossy().to_string()));
+                return Some(PackageIcon::LocalPath(
+                    path128.to_string_lossy().to_string(),
+                ));
             }
             let path64 = base.join("64x64").join(icon_file);
             if path64.is_file() {
@@ -88,10 +90,12 @@ fn compute_flatpak_appstream_signature(effective_dir: &Path, appstream_dir: &Pat
             let p = dir.join(fname);
             if let Ok(m) = std::fs::metadata(&p) {
                 sig = sig.wrapping_add(m.len());
-                if let Ok(modified) = m.modified() {
-                    if let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH) {
-                        sig = sig.wrapping_add(dur.as_secs()).wrapping_add(dur.subsec_nanos() as u64);
-                    }
+                if let Ok(modified) = m.modified()
+                    && let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH)
+                {
+                    sig = sig
+                        .wrapping_add(dur.as_secs())
+                        .wrapping_add(dur.subsec_nanos() as u64);
                 }
             }
         }
@@ -102,7 +106,7 @@ fn compute_flatpak_appstream_signature(effective_dir: &Path, appstream_dir: &Pat
 pub(crate) fn get_flatpak_cache_file(remote_name: &str) -> PathBuf {
     let dir = pastor_cache_dir();
     let _ = std::fs::create_dir_all(&dir);
-    dir.join(format!("flatpak_v4_{remote_name}.bin"))
+    dir.join(format!("flatpak_v5_{remote_name}.bin"))
 }
 
 impl AppstreamCatalog {
@@ -110,19 +114,19 @@ impl AppstreamCatalog {
         if let Some(comp) = self.components.get(id) {
             return Some(comp);
         }
-        if let Some(target) = self.aliases.get(id) {
-            if let Some(comp) = self.components.get(target) {
-                return Some(comp);
-            }
+        if let Some(target) = self.aliases.get(id)
+            && let Some(comp) = self.components.get(target)
+        {
+            return Some(comp);
         }
         if let Some(stripped) = id.strip_suffix(".desktop") {
             if let Some(comp) = self.components.get(stripped) {
                 return Some(comp);
             }
-            if let Some(target) = self.aliases.get(stripped) {
-                if let Some(comp) = self.components.get(target) {
-                    return Some(comp);
-                }
+            if let Some(target) = self.aliases.get(stripped)
+                && let Some(comp) = self.components.get(target)
+            {
+                return Some(comp);
             }
         }
         None
@@ -142,37 +146,34 @@ impl AppstreamCatalog {
         let sig = compute_flatpak_appstream_signature(&effective_dir, appstream_dir);
 
         if cache_file.is_file() {
-            if let Ok(file) = File::open(&cache_file) {
-                let reader = BufReader::new(file);
-                match bincode::deserialize_from::<_, FlatpakCacheFile>(reader) {
-                    Ok(cached) => {
-                        if cached.signature == sig && !cached.catalog.components.is_empty() {
-                            tracing::info!(
-                                "Flatpak AppStream catalog loaded from binary cache for '{}': {} components in <10ms",
-                                remote_name,
-                                cached.catalog.components.len()
-                            );
-                            return cached.catalog;
-                        } else {
-                            tracing::info!(
-                                "Flatpak cache signature mismatch or empty for '{}'; deleting stale cache: {:?}",
-                                remote_name,
-                                cache_file
-                            );
-                            let _ = std::fs::remove_file(&cache_file);
-                        }
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            "Failed to deserialize Flatpak cache for '{}' ({e}); deleting corrupted cache: {:?}",
+            match read_cache_file(&cache_file)
+                .and_then(|payload| bincode::deserialize::<FlatpakCacheFile>(&payload).ok())
+            {
+                Some(cached) => {
+                    if cached.signature == sig && !cached.catalog.components.is_empty() {
+                        tracing::info!(
+                            "Flatpak AppStream catalog loaded from binary cache for '{}': {} components in <10ms",
+                            remote_name,
+                            cached.catalog.components.len()
+                        );
+                        return cached.catalog;
+                    } else {
+                        tracing::info!(
+                            "Flatpak cache signature mismatch or empty for '{}'; deleting stale cache: {:?}",
                             remote_name,
                             cache_file
                         );
                         let _ = std::fs::remove_file(&cache_file);
                     }
                 }
-            } else {
-                let _ = std::fs::remove_file(&cache_file);
+                None => {
+                    tracing::warn!(
+                        "Flatpak cache for '{}' is unreadable or corrupt; deleting it: {:?}",
+                        remote_name,
+                        cache_file
+                    );
+                    let _ = std::fs::remove_file(&cache_file);
+                }
             }
         }
 
@@ -208,12 +209,12 @@ impl AppstreamCatalog {
                     let reader = BufReader::new(file);
                     catalog.parse_xml(reader, remote_name);
                 }
-            } else if fallback_gz.is_file() {
-                if let Ok(file) = File::open(&fallback_gz) {
-                    let gz = GzDecoder::new(BufReader::new(file));
-                    let reader = BufReader::new(gz);
-                    catalog.parse_xml(reader, remote_name);
-                }
+            } else if fallback_gz.is_file()
+                && let Ok(file) = File::open(&fallback_gz)
+            {
+                let gz = GzDecoder::new(BufReader::new(file));
+                let reader = BufReader::new(gz);
+                catalog.parse_xml(reader, remote_name);
             }
         }
 
@@ -222,9 +223,9 @@ impl AppstreamCatalog {
             signature: sig,
             catalog: catalog.clone(),
         };
-        if let Ok(file) = File::create(&cache_file) {
-            let writer = std::io::BufWriter::new(file);
-            let _ = bincode::serialize_into(writer, &cache_data);
+        if let Ok(payload) = bincode::serialize(&cache_data)
+            && write_cache_file(&cache_file, &payload).is_ok()
+        {
             tracing::info!("Flatpak AppStream binary cache written to {:?}", cache_file);
         }
 
@@ -316,7 +317,8 @@ impl AppstreamCatalog {
 
                         for attr in e.attributes().flatten() {
                             if attr.key.as_ref() == b"xml:lang" {
-                                current_lang = Some(String::from_utf8_lossy(&attr.value).to_string());
+                                current_lang =
+                                    Some(String::from_utf8_lossy(&attr.value).to_string());
                             }
                         }
 
@@ -418,7 +420,9 @@ impl AppstreamCatalog {
                                     }
                                 }
                                 "bundle" => {
-                                    if current_bundle_type == "flatpak" && current_bundle_ref.is_empty() {
+                                    if current_bundle_type == "flatpak"
+                                        && current_bundle_ref.is_empty()
+                                    {
                                         current_bundle_ref = text_val.to_string();
                                     }
                                 }
@@ -443,7 +447,8 @@ impl AppstreamCatalog {
                                     homepage = text_val.to_string();
                                 }
                                 "image" => {
-                                    if (current_image_type == "source" || current_image_type.is_empty())
+                                    if (current_image_type == "source"
+                                        || current_image_type.is_empty())
                                         && text_val.starts_with("http")
                                         && !screenshots.contains(&text_val.to_string())
                                     {
@@ -451,10 +456,10 @@ impl AppstreamCatalog {
                                     }
                                 }
                                 "category" => {
-                                    if let Some(cat) = map_category(text_val) {
-                                        if !categories.contains(&cat) {
-                                            categories.push(cat);
-                                        }
+                                    if let Some(cat) = map_category(text_val)
+                                        && !categories.contains(&cat)
+                                    {
+                                        categories.push(cat);
                                     }
                                 }
                                 "keyword" => {
@@ -503,12 +508,14 @@ impl AppstreamCatalog {
                         let comp_description = loc_desc.finish();
                         let comp_developer = loc_dev.take();
 
-                        if in_component && is_desktop_app && !id.is_empty() && !comp_name.is_empty() {
+                        if in_component && is_desktop_app && !id.is_empty() && !comp_name.is_empty()
+                        {
                             if categories.is_empty() {
                                 categories.push(PackageCategory::Utilities);
                             }
                             let (bundle_ref, flatpak_id) = if !current_bundle_ref.is_empty() {
-                                let fid = current_bundle_ref.split('/').nth(1).map(|s| s.to_string());
+                                let fid =
+                                    current_bundle_ref.split('/').nth(1).map(|s| s.to_string());
                                 (Some(current_bundle_ref.clone()), fid)
                             } else {
                                 (None, None)
@@ -556,15 +563,16 @@ impl AppstreamCatalog {
                             if id != canonical_id {
                                 self.aliases.insert(id.clone(), canonical_id.clone());
                             }
-                            if let Some(ref fid) = flatpak_id {
-                                if fid != &canonical_id {
-                                    self.aliases.insert(fid.clone(), canonical_id.clone());
-                                }
+                            if let Some(ref fid) = flatpak_id
+                                && fid != &canonical_id
+                            {
+                                self.aliases.insert(fid.clone(), canonical_id.clone());
                             }
                             if id.ends_with(".desktop") {
                                 let stripped = id.strip_suffix(".desktop").unwrap();
                                 if stripped != canonical_id {
-                                    self.aliases.insert(stripped.to_string(), canonical_id.clone());
+                                    self.aliases
+                                        .insert(stripped.to_string(), canonical_id.clone());
                                 }
                             }
                         }
@@ -644,22 +652,37 @@ mod tests {
         catalog.parse_xml(Cursor::new(sample_xml.as_bytes()), "flathub");
 
         assert_eq!(catalog.components.len(), 1);
-        let firefox = catalog.components.get("org.mozilla.firefox").expect("Firefox parsed");
+        let firefox = catalog
+            .components
+            .get("org.mozilla.firefox")
+            .expect("Firefox parsed");
         assert_eq!(firefox.name, "Firefox");
         assert_eq!(firefox.summary, "Fast, Private & Safe Web Browser");
         assert_eq!(firefox.developer_name.as_deref(), Some("Mozilla"));
         assert!(firefox.categories.contains(&PackageCategory::Internet));
         assert!(firefox.keywords.contains(&"browser".to_string()));
         assert!(firefox.keywords.contains(&"internet".to_string()));
-        assert_eq!(firefox.icon_filename.as_deref(), Some("org.mozilla.firefox.png"));
+        assert_eq!(
+            firefox.icon_filename.as_deref(),
+            Some("org.mozilla.firefox.png")
+        );
     }
 
     #[test]
     fn test_map_category_coverage() {
-        assert_eq!(map_category("Development"), Some(PackageCategory::Development));
+        assert_eq!(
+            map_category("Development"),
+            Some(PackageCategory::Development)
+        );
         assert_eq!(map_category("WebBrowser"), Some(PackageCategory::Internet));
-        assert_eq!(map_category("InstantMessaging"), Some(PackageCategory::Internet));
-        assert_eq!(map_category("AudioVideo"), Some(PackageCategory::Multimedia));
+        assert_eq!(
+            map_category("InstantMessaging"),
+            Some(PackageCategory::Internet)
+        );
+        assert_eq!(
+            map_category("AudioVideo"),
+            Some(PackageCategory::Multimedia)
+        );
         assert_eq!(map_category("Music"), Some(PackageCategory::Multimedia));
         assert_eq!(map_category("Finance"), Some(PackageCategory::Office));
         assert_eq!(map_category("Science"), Some(PackageCategory::Utilities));
@@ -700,7 +723,9 @@ mod tests {
         let mut catalog = AppstreamCatalog::default();
         catalog.parse_xml(Cursor::new(sample_xml.as_bytes()), "flathub");
 
-        let warehouse = catalog.get_component("io.github.flattool.Warehouse.desktop").expect("Warehouse parsed");
+        let warehouse = catalog
+            .get_component("io.github.flattool.Warehouse.desktop")
+            .expect("Warehouse parsed");
         assert_eq!(warehouse.name, "Warehouse");
         assert_eq!(warehouse.summary, "Manage all things Flatpak");
         let desc = warehouse.description.as_deref().unwrap();

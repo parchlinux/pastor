@@ -52,13 +52,10 @@ pub fn spawn_update_checker(
                     check_now(&store, &state, &tray_handle, &cmd_sender).await;
                 }
                 Ok(tx_event) = tx_receiver.recv() => {
-                    match tx_event {
-                        ActiveTransactionEvent::Completed(_) => {
-                            tracing::info!("Package transaction completed; refreshing update status in 3s");
-                            tokio::time::sleep(Duration::from_secs(3)).await;
-                            check_now(&store, &state, &tray_handle, &cmd_sender).await;
-                        }
-                        _ => {}
+                    if let ActiveTransactionEvent::Completed(_) = tx_event {
+                        tracing::info!("Package transaction completed; refreshing update status in 3s");
+                        tokio::time::sleep(Duration::from_secs(3)).await;
+                        check_now(&store, &state, &tray_handle, &cmd_sender).await;
                     }
                 }
             }
@@ -85,7 +82,9 @@ async fn check_now(
             let count = updates.len();
             let prev_count = state.update_count.swap(count, Ordering::SeqCst);
 
-            tracing::info!("Update check finished: {count} update(s) available (previous: {prev_count})");
+            tracing::info!(
+                "Update check finished: {count} update(s) available (previous: {prev_count})"
+            );
 
             if let Some(handle) = tray_handle {
                 let _ = handle.update(|_| {}).await;

@@ -4,11 +4,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use libflatpak::{
-    gio::Cancellable,
-    prelude::*,
-    Installation, Transaction,
-};
+use libflatpak::{Installation, Transaction, gio::Cancellable, prelude::*};
 use pastor_core::{
     backend::PackageBackend,
     error::PastorError,
@@ -22,13 +18,15 @@ use tokio::sync::mpsc::Sender;
 
 use crate::appstream::{AppstreamCatalog, AppstreamComponent};
 
+type InstalledCache = Arc<RwLock<Option<(std::time::Instant, HashMap<String, (String, String)>)>>>;
+
 pub struct FlatpakBackend {
     name: &'static str,
     user: bool,
     catalog: Arc<RwLock<AppstreamCatalog>>,
     default_remote: String,
     remotes: Vec<String>,
-    installed_cache: Arc<RwLock<Option<(std::time::Instant, HashMap<String, (String, String)>)>>>,
+    installed_cache: InstalledCache,
     active_cancellables: Arc<RwLock<HashMap<PackageId, Cancellable>>>,
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
 }
@@ -110,12 +108,12 @@ impl FlatpakBackend {
 
     fn check_cache_exists(inst: &Installation, remotes: &[String]) -> bool {
         for remote_name in remotes {
-            if let Ok(remote) = inst.remote_by_name(remote_name, Cancellable::NONE) {
-                if let Some(_dir) = remote.appstream_dir(None).and_then(|x| x.path()) {
-                    let cache_file = crate::appstream::get_flatpak_cache_file(remote_name);
-                    if cache_file.is_file() {
-                        return true;
-                    }
+            if let Ok(remote) = inst.remote_by_name(remote_name, Cancellable::NONE)
+                && let Some(_dir) = remote.appstream_dir(None).and_then(|x| x.path())
+            {
+                let cache_file = crate::appstream::get_flatpak_cache_file(remote_name);
+                if cache_file.is_file() {
+                    return true;
                 }
             }
         }
@@ -127,15 +125,15 @@ impl FlatpakBackend {
         for remote_name in remotes {
             match inst.remote_by_name(remote_name, Cancellable::NONE) {
                 Ok(remote) => {
-                    if let Some(dir) = remote.appstream_dir(None).and_then(|x| x.path()) {
-                        if dir.is_dir() {
-                            let loaded = AppstreamCatalog::load_from_dir(&dir, remote_name);
-                            if catalog.icons_dir.is_none() && loaded.icons_dir.is_some() {
-                                catalog.icons_dir = loaded.icons_dir.clone();
-                            }
-                            catalog.components.extend(loaded.components);
-                            catalog.aliases.extend(loaded.aliases);
+                    if let Some(dir) = remote.appstream_dir(None).and_then(|x| x.path())
+                        && dir.is_dir()
+                    {
+                        let loaded = AppstreamCatalog::load_from_dir(&dir, remote_name);
+                        if catalog.icons_dir.is_none() && loaded.icons_dir.is_some() {
+                            catalog.icons_dir = loaded.icons_dir.clone();
                         }
+                        catalog.components.extend(loaded.components);
+                        catalog.aliases.extend(loaded.aliases);
                     }
                 }
                 Err(e) => {
@@ -163,7 +161,11 @@ impl FlatpakBackend {
     /// we trigger `update_appstream_full_sync` once then reload from disk.
     async fn ensure_catalog(&self) {
         {
-            let populated = self.catalog.read().map(|c| !c.components.is_empty()).unwrap_or(false);
+            let populated = self
+                .catalog
+                .read()
+                .map(|c| !c.components.is_empty())
+                .unwrap_or(false);
             if populated {
                 return;
             }
@@ -172,7 +174,11 @@ impl FlatpakBackend {
         // 1. First attempt: reload from local disk or cache without touching the network
         self.reload_catalog();
         {
-            let populated = self.catalog.read().map(|c| !c.components.is_empty()).unwrap_or(false);
+            let populated = self
+                .catalog
+                .read()
+                .map(|c| !c.components.is_empty())
+                .unwrap_or(false);
             if populated {
                 return;
             }
@@ -181,7 +187,11 @@ impl FlatpakBackend {
         // 2. Network synchronization: serialize via lock so parallel UI sections never duplicate sync
         let _guard = self.refresh_lock.lock().await;
         {
-            let populated = self.catalog.read().map(|c| !c.components.is_empty()).unwrap_or(false);
+            let populated = self
+                .catalog
+                .read()
+                .map(|c| !c.components.is_empty())
+                .unwrap_or(false);
             if populated {
                 return;
             }
@@ -190,13 +200,13 @@ impl FlatpakBackend {
         let user = self.user;
         let remotes = self.remotes.clone();
         let result = tokio::task::spawn_blocking(move || {
-            let inst = Self::create_installation(user)
-                .map_err(|e| PastorError::BackendError {
-                    backend: "flatpak".into(),
-                    message: format!("Failed to create flatpak installation for refresh: {e}"),
-                })?;
+            let inst = Self::create_installation(user).map_err(|e| PastorError::BackendError {
+                backend: "flatpak".into(),
+                message: format!("Failed to create flatpak installation for refresh: {e}"),
+            })?;
             for name in &remotes {
-                if let Err(e) = inst.update_appstream_full_sync(name, None, None, Cancellable::NONE) {
+                if let Err(e) = inst.update_appstream_full_sync(name, None, None, Cancellable::NONE)
+                {
                     tracing::warn!("Failed to update AppStream for remote '{}': {e}", name);
                 }
             }
@@ -231,12 +241,11 @@ impl FlatpakBackend {
     }
 
     async fn get_installed_map(&self) -> Result<HashMap<String, (String, String)>, PastorError> {
-        if let Ok(guard) = self.installed_cache.read() {
-            if let Some((instant, ref map)) = *guard {
-                if instant.elapsed() < std::time::Duration::from_secs(30) {
-                    return Ok(map.clone());
-                }
-            }
+        if let Ok(guard) = self.installed_cache.read()
+            && let Some((instant, ref map)) = *guard
+            && instant.elapsed() < std::time::Duration::from_secs(30)
+        {
+            return Ok(map.clone());
         }
 
         let user = self.user;
@@ -302,9 +311,9 @@ impl FlatpakBackend {
         }
 
         let effective_app_id = if let Some(c) = comp {
-            c.flatpak_id.as_deref().unwrap_or_else(|| {
-                app_id.strip_suffix(".desktop").unwrap_or(app_id)
-            })
+            c.flatpak_id
+                .as_deref()
+                .unwrap_or_else(|| app_id.strip_suffix(".desktop").unwrap_or(app_id))
         } else {
             app_id.strip_suffix(".desktop").unwrap_or(app_id)
         };
@@ -542,7 +551,7 @@ impl PackageBackend for FlatpakBackend {
             }
         }
 
-        scored_results.sort_by(|a, b| b.0.cmp(&a.0));
+        scored_results.sort_by_key(|a| std::cmp::Reverse(a.0));
         let mut results: Vec<Package> = Vec::new();
         let mut final_seen = std::collections::HashSet::new();
         for (_, p) in scored_results {
@@ -553,7 +562,10 @@ impl PackageBackend for FlatpakBackend {
         Ok(results)
     }
 
-    async fn get_by_category(&self, category: PackageCategory) -> Result<Vec<Package>, PastorError> {
+    async fn get_by_category(
+        &self,
+        category: PackageCategory,
+    ) -> Result<Vec<Package>, PastorError> {
         self.ensure_catalog().await;
         let installed_map = self.get_installed_map().await.unwrap_or_default();
 
@@ -677,7 +689,11 @@ impl PackageBackend for FlatpakBackend {
                         }
                     }
                 }
-                results.sort_by(|a, b| a.display_title().to_lowercase().cmp(&b.display_title().to_lowercase()));
+                results.sort_by(|a, b| {
+                    a.display_title()
+                        .to_lowercase()
+                        .cmp(&b.display_title().to_lowercase())
+                });
             }
         }
         Ok(results)
@@ -691,45 +707,57 @@ impl PackageBackend for FlatpakBackend {
             let mut ids = Vec::new();
 
             // 1. App of the Day
-            let url_day = format!("https://flathub.org/api/v2/app-picks/app-of-the-day/{}", today);
-            if let Ok(resp) = ureq::get(&url_day).timeout(std::time::Duration::from_secs(4)).call() {
-                if let Ok(json) = resp.into_json::<serde_json::Value>() {
-                    if let Some(app_id) = json.get("app_id").and_then(|v| v.as_str()) {
+            let url_day = format!(
+                "https://flathub.org/api/v2/app-picks/app-of-the-day/{}",
+                today
+            );
+            if let Ok(resp) = ureq::get(&url_day)
+                .timeout(std::time::Duration::from_secs(4))
+                .call()
+                && let Ok(json) = resp.into_json::<serde_json::Value>()
+                && let Some(app_id) = json.get("app_id").and_then(|v| v.as_str())
+            {
+                ids.push(app_id.to_string());
+            }
+
+            // 2. Apps of the Week
+            let url_week = format!(
+                "https://flathub.org/api/v2/app-picks/apps-of-the-week/{}",
+                today
+            );
+            if let Ok(resp) = ureq::get(&url_week)
+                .timeout(std::time::Duration::from_secs(4))
+                .call()
+                && let Ok(json) = resp.into_json::<serde_json::Value>()
+                && let Some(apps) = json.get("apps").and_then(|v| v.as_array())
+            {
+                for item in apps {
+                    if let Some(app_id) = item.get("app_id").and_then(|v| v.as_str())
+                        && !ids.contains(&app_id.to_string())
+                    {
                         ids.push(app_id.to_string());
                     }
                 }
             }
 
-            // 2. Apps of the Week
-            let url_week = format!("https://flathub.org/api/v2/app-picks/apps-of-the-week/{}", today);
-            if let Ok(resp) = ureq::get(&url_week).timeout(std::time::Duration::from_secs(4)).call() {
-                if let Ok(json) = resp.into_json::<serde_json::Value>() {
-                    if let Some(apps) = json.get("apps").and_then(|v| v.as_array()) {
-                        for item in apps {
-                            if let Some(app_id) = item.get("app_id").and_then(|v| v.as_str()) {
-                                if !ids.contains(&app_id.to_string()) {
-                                    ids.push(app_id.to_string());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             // 3. Curated App Selections
-            let url_curated = format!("https://flathub.org/api/v2/app-picks/curated-app-selections/{}", today);
-            if let Ok(resp) = ureq::get(&url_curated).timeout(std::time::Duration::from_secs(4)).call() {
-                if let Ok(json) = resp.into_json::<serde_json::Value>() {
-                    if let Some(selections) = json.get("selections").and_then(|v| v.as_array()) {
-                        for sel in selections {
-                            if let Some(apps) = sel.get("apps").and_then(|v| v.as_array()) {
-                                for item in apps {
-                                    if let Some(app_id) = item.get("app_id").and_then(|v| v.as_str()) {
-                                        if !ids.contains(&app_id.to_string()) {
-                                            ids.push(app_id.to_string());
-                                        }
-                                    }
-                                }
+            let url_curated = format!(
+                "https://flathub.org/api/v2/app-picks/curated-app-selections/{}",
+                today
+            );
+            if let Ok(resp) = ureq::get(&url_curated)
+                .timeout(std::time::Duration::from_secs(4))
+                .call()
+                && let Ok(json) = resp.into_json::<serde_json::Value>()
+                && let Some(selections) = json.get("selections").and_then(|v| v.as_array())
+            {
+                for sel in selections {
+                    if let Some(apps) = sel.get("apps").and_then(|v| v.as_array()) {
+                        for item in apps {
+                            if let Some(app_id) = item.get("app_id").and_then(|v| v.as_str())
+                                && !ids.contains(&app_id.to_string())
+                            {
+                                ids.push(app_id.to_string());
                             }
                         }
                     }
@@ -828,7 +856,9 @@ impl PackageBackend for FlatpakBackend {
 
         let mut pkgs = Vec::with_capacity(relevant.len());
         for id in relevant {
-            let PackageSource::Flatpak { ref remote } = id.source else { continue; };
+            let PackageSource::Flatpak { ref remote } = id.source else {
+                continue;
+            };
             let installed_info = installed_map.get(&id.name);
             let installed_ver = installed_info.map(|(v, _)| v.clone());
             let comp = catalog_guard.get_component(&id.name);
@@ -842,12 +872,12 @@ impl PackageBackend for FlatpakBackend {
 
         let raw_installed = tokio::task::spawn_blocking(move || {
             let inst = Self::create_installation(user)?;
-            let refs = inst
-                .list_installed_refs(Cancellable::NONE)
-                .map_err(|e| PastorError::BackendError {
+            let refs = inst.list_installed_refs(Cancellable::NONE).map_err(|e| {
+                PastorError::BackendError {
                     backend: "flatpak".into(),
                     message: format!("Failed to list installed flatpaks: {e}"),
-                })?;
+                }
+            })?;
 
             let mut list = Vec::new();
             for r in refs {
@@ -870,7 +900,15 @@ impl PackageBackend for FlatpakBackend {
                         let kind_str = if is_runtime { "runtime" } else { "app" };
                         format!("{}/{}/{}/{}", kind_str, name, arch, branch)
                     });
-                    list.push((name.to_string(), ver, origin, is_runtime, branch, full_ref, size));
+                    list.push((
+                        name.to_string(),
+                        ver,
+                        origin,
+                        is_runtime,
+                        branch,
+                        full_ref,
+                        size,
+                    ));
                 }
             }
             Ok::<Vec<(String, String, String, bool, String, String, u64)>, PastorError>(list)
@@ -956,16 +994,16 @@ impl PackageBackend for FlatpakBackend {
 
             let mut list = Vec::new();
             for r in update_refs {
-                if r.kind() == libflatpak::RefKind::App {
-                    if let Some(name) = r.name() {
-                        let current_ver = r
-                            .appdata_version()
-                            .or_else(|| r.branch())
-                            .unwrap_or_else(|| "unknown".into())
-                            .to_string();
-                        let origin = r.origin().unwrap_or_else(|| "flathub".into()).to_string();
-                        list.push((name.to_string(), current_ver, origin));
-                    }
+                if r.kind() == libflatpak::RefKind::App
+                    && let Some(name) = r.name()
+                {
+                    let current_ver = r
+                        .appdata_version()
+                        .or_else(|| r.branch())
+                        .unwrap_or_else(|| "unknown".into())
+                        .to_string();
+                    let origin = r.origin().unwrap_or_else(|| "flathub".into()).to_string();
+                    list.push((name.to_string(), current_ver, origin));
                 }
             }
             Ok::<Vec<(String, String, String)>, PastorError>(list)
@@ -1008,7 +1046,9 @@ impl PackageBackend for FlatpakBackend {
         progress_tx: Sender<TransactionEvent>,
     ) -> Result<(), PastorError> {
         let PackageSource::Flatpak { ref remote } = id.source else {
-            return Err(PastorError::InvalidOperation("Invalid package source for Flatpak".into()));
+            return Err(PastorError::InvalidOperation(
+                "Invalid package source for Flatpak".into(),
+            ));
         };
 
         let user = self.user;
@@ -1023,15 +1063,30 @@ impl PackageBackend for FlatpakBackend {
             if let Some(comp) = guard.get_component(&raw_app_id) {
                 (
                     comp.flatpak_id.clone().unwrap_or_else(|| {
-                        raw_app_id.strip_suffix(".desktop").unwrap_or(&raw_app_id).to_string()
+                        raw_app_id
+                            .strip_suffix(".desktop")
+                            .unwrap_or(&raw_app_id)
+                            .to_string()
                     }),
                     comp.bundle_ref.clone(),
                 )
             } else {
-                (raw_app_id.strip_suffix(".desktop").unwrap_or(&raw_app_id).to_string(), None)
+                (
+                    raw_app_id
+                        .strip_suffix(".desktop")
+                        .unwrap_or(&raw_app_id)
+                        .to_string(),
+                    None,
+                )
             }
         } else {
-            (raw_app_id.strip_suffix(".desktop").unwrap_or(&raw_app_id).to_string(), None)
+            (
+                raw_app_id
+                    .strip_suffix(".desktop")
+                    .unwrap_or(&raw_app_id)
+                    .to_string(),
+                None,
+            )
         };
 
         let cancellable = Cancellable::new();
@@ -1043,15 +1098,19 @@ impl PackageBackend for FlatpakBackend {
             .send(TransactionEvent {
                 step: TransactionStep::SyncingDatabase,
                 progress_fraction: 0.05,
-                log_message: format!("Resolving Flatpak {} from {}...", resolved_app_id, remote_name),
+                log_message: format!(
+                    "Resolving Flatpak {} from {}...",
+                    resolved_app_id, remote_name
+                ),
             })
             .await;
 
         let c_for_tx = cancellable.clone();
         let res = tokio::task::spawn_blocking(move || {
             let inst = Self::create_installation(user)?;
-            let tx = Transaction::for_installation(&inst, Some(&c_for_tx))
-                .map_err(|e| PastorError::TransactionFailed(format!("Failed to initialize transaction: {e}")))?;
+            let tx = Transaction::for_installation(&inst, Some(&c_for_tx)).map_err(|e| {
+                PastorError::TransactionFailed(format!("Failed to initialize transaction: {e}"))
+            })?;
 
             let total_ops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(1));
             let completed_ops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1077,14 +1136,17 @@ impl PackageBackend for FlatpakBackend {
                 let p_s = p_tx.clone();
                 let last_pct = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(-1));
                 let last_phase = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-                let last_emit = std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
+                let last_emit =
+                    std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
                 let t_ops = tot_ops.clone();
                 let c_ops = comp_ops.clone();
 
                 progress.connect_changed(move |p| {
                     let pct_raw = p.progress();
                     let cur_done = c_ops.load(std::sync::atomic::Ordering::SeqCst);
-                    let total = t_ops.load(std::sync::atomic::Ordering::SeqCst).max(cur_done + 1);
+                    let total = t_ops
+                        .load(std::sync::atomic::Ordering::SeqCst)
+                        .max(cur_done + 1);
                     let op_pct = (pct_raw as f32) / 100.0;
                     let aggregate_pct = ((cur_done as f32 + op_pct) / (total as f32)).min(0.99);
 
@@ -1109,15 +1171,27 @@ impl PackageBackend for FlatpakBackend {
                     let pct_stepped = (pct_raw / 10) != (prev_pct / 10);
 
                     let mut emit_guard = last_emit.lock().unwrap();
-                    let interval_elapsed = emit_guard.elapsed() >= std::time::Duration::from_millis(300);
+                    let interval_elapsed =
+                        emit_guard.elapsed() >= std::time::Duration::from_millis(300);
 
-                    if phase_changed || pct_stepped || pct_raw == 100 || (interval_elapsed && pct_raw != prev_pct) {
+                    if phase_changed
+                        || pct_stepped
+                        || pct_raw == 100
+                        || (interval_elapsed && pct_raw != prev_pct)
+                    {
                         *prev_phase = phase.to_string();
                         last_pct.store(pct_raw, std::sync::atomic::Ordering::Relaxed);
                         *emit_guard = std::time::Instant::now();
 
                         let msg = if total > 1 {
-                            format!("[{}/{}] {}: {} ({}%)", cur_done + 1, total, op_ref, status, pct_raw)
+                            format!(
+                                "[{}/{}] {}: {} ({}%)",
+                                cur_done + 1,
+                                total,
+                                op_ref,
+                                status,
+                                pct_raw
+                            )
                         } else if status.is_empty() {
                             format!("{}: {}%", op_ref, pct_raw)
                         } else {
@@ -1168,7 +1242,9 @@ impl PackageBackend for FlatpakBackend {
                 return Ok::<(), PastorError>(());
             }
 
-            run_res.map_err(|e| PastorError::TransactionFailed(format!("Flatpak transaction failed: {e}")))?;
+            run_res.map_err(|e| {
+                PastorError::TransactionFailed(format!("Flatpak transaction failed: {e}"))
+            })?;
 
             let _ = progress_tx.blocking_send(TransactionEvent {
                 step: TransactionStep::ApplyingChanges {
@@ -1177,7 +1253,8 @@ impl PackageBackend for FlatpakBackend {
                     total: 1,
                 },
                 progress_fraction: 0.99,
-                log_message: "Finishing installation and configuring system triggers...".to_string(),
+                log_message: "Finishing installation and configuring system triggers..."
+                    .to_string(),
             });
 
             let _ = progress_tx.blocking_send(TransactionEvent {
@@ -1204,7 +1281,11 @@ impl PackageBackend for FlatpakBackend {
         progress_tx: Sender<TransactionEvent>,
     ) -> Result<(), PastorError> {
         let user = self.user;
-        let clean_id = id.name.strip_suffix(".desktop").unwrap_or(&id.name).to_string();
+        let clean_id = id
+            .name
+            .strip_suffix(".desktop")
+            .unwrap_or(&id.name)
+            .to_string();
 
         let cancellable = Cancellable::new();
         if let Ok(mut guard) = self.active_cancellables.write() {
@@ -1227,8 +1308,9 @@ impl PackageBackend for FlatpakBackend {
         let clean_id_clone = clean_id.clone();
         let res = tokio::task::spawn_blocking(move || {
             let inst = Self::create_installation(user)?;
-            let tx = Transaction::for_installation(&inst, Some(&c_for_tx))
-                .map_err(|e| PastorError::TransactionFailed(format!("Failed to initialize transaction: {e}")))?;
+            let tx = Transaction::for_installation(&inst, Some(&c_for_tx)).map_err(|e| {
+                PastorError::TransactionFailed(format!("Failed to initialize transaction: {e}"))
+            })?;
 
             let p_tx = progress_tx.clone();
             tx.connect_new_operation(move |_tx, op, progress| {
@@ -1251,26 +1333,32 @@ impl PackageBackend for FlatpakBackend {
 
             let mut queued = false;
             // 1. If clean_id is already a formatted ref (runtime/..., app/...)
-            if clean_id_clone.starts_with("runtime/") || clean_id_clone.starts_with("app/") {
-                if tx.add_uninstall(&clean_id_clone).is_ok() {
-                    queued = true;
-                }
+            if (clean_id_clone.starts_with("runtime/") || clean_id_clone.starts_with("app/"))
+                && tx.add_uninstall(&clean_id_clone).is_ok()
+            {
+                queued = true;
             }
 
             // 2. Query installed refs
-            if !queued {
-                if let Ok(refs) = inst.list_installed_refs(Cancellable::NONE) {
-                    for r in refs {
-                        let matches_name = r.name().map(|n| n.as_str() == clean_id_clone || n.as_str() == format!("{}.desktop", clean_id_clone)).unwrap_or(false);
-                        let matches_ref = r.format_ref().map(|f| f.as_str() == clean_id_clone).unwrap_or(false);
-                        if matches_name || matches_ref {
-                            if let Some(f_ref) = r.format_ref() {
-                                if tx.add_uninstall(f_ref.as_str()).is_ok() {
-                                    queued = true;
-                                    break;
-                                }
-                            }
-                        }
+            if !queued && let Ok(refs) = inst.list_installed_refs(Cancellable::NONE) {
+                for r in refs {
+                    let matches_name = r
+                        .name()
+                        .map(|n| {
+                            n.as_str() == clean_id_clone
+                                || n.as_str() == format!("{}.desktop", clean_id_clone)
+                        })
+                        .unwrap_or(false);
+                    let matches_ref = r
+                        .format_ref()
+                        .map(|f| f.as_str() == clean_id_clone)
+                        .unwrap_or(false);
+                    if (matches_name || matches_ref)
+                        && let Some(f_ref) = r.format_ref()
+                        && tx.add_uninstall(f_ref.as_str()).is_ok()
+                    {
+                        queued = true;
+                        break;
                     }
                 }
             }
@@ -1300,7 +1388,8 @@ impl PackageBackend for FlatpakBackend {
                 return Ok::<(), PastorError>(());
             }
 
-            run_res.map_err(|e| PastorError::TransactionFailed(format!("Uninstall failed: {e}")))?;
+            run_res
+                .map_err(|e| PastorError::TransactionFailed(format!("Uninstall failed: {e}")))?;
 
             let _ = progress_tx.blocking_send(TransactionEvent {
                 step: TransactionStep::Completed,
@@ -1348,6 +1437,8 @@ impl PackageBackend for FlatpakBackend {
         _target_version: &str,
         _progress_tx: Sender<TransactionEvent>,
     ) -> Result<(), PastorError> {
-        Err(PastorError::InvalidOperation("Downgrading is not supported for Flatpaks directly".into()))
+        Err(PastorError::InvalidOperation(
+            "Downgrading is not supported for Flatpaks directly".into(),
+        ))
     }
 }

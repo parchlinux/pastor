@@ -40,27 +40,24 @@ pub fn show_about_dialog(parent: &impl IsA<gtk4::Widget>) {
         .build();
 
     about.add_link(
-        &pastor_core::tr("Parch Apps Web"),
+        pastor_core::tr("Parch Apps Web"),
         "https://apps.parchlinux.com",
     );
+    about.add_link(pastor_core::tr("Parch Wiki"), "https://wiki.parchlinux.com");
     about.add_link(
-        &pastor_core::tr("Parch Wiki"),
-        "https://wiki.parchlinux.com",
-    );
-    about.add_link(
-        &pastor_core::tr("Parch Community Forum"),
+        pastor_core::tr("Parch Community Forum"),
         "https://forum.parchlinux.com",
     );
     about.add_link(
-        &pastor_core::tr("Source Repository"),
+        pastor_core::tr("Source Repository"),
         "https://github.com/parchlinux/pastor",
     );
 
-    if let Some(root) = parent.root() {
-        if let Ok(w) = root.downcast::<gtk4::Window>() {
-            about.present(Some(&w));
-            return;
-        }
+    if let Some(root) = parent.root()
+        && let Ok(w) = root.downcast::<gtk4::Window>()
+    {
+        about.present(Some(&w));
+        return;
     }
     about.present(gtk4::Window::NONE);
 }

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk4::glib;
-use pastor_core::{Package, PackageIcon, PackageSource};
+use pastor_core::{Package, PackageIcon, PackageSource, TxEventReceiver};
 use pastor_store::Store;
 
 use super::package_row::PackageRowWidgets;
@@ -34,26 +34,46 @@ fn is_app_like(p: &Package) -> bool {
         return true;
     }
     match p.id.source {
-        PackageSource::Aur | PackageSource::Flatpak { .. } | PackageSource::Waydroid | PackageSource::Bootc => true,
-        PackageSource::Parch(_) | PackageSource::Arch(_) => matches!(p.icon, Some(PackageIcon::LocalPath(_))),
+        PackageSource::Aur
+        | PackageSource::Flatpak { .. }
+        | PackageSource::Waydroid
+        | PackageSource::Bootc => true,
+        PackageSource::Parch(_) | PackageSource::Arch(_) => {
+            matches!(p.icon, Some(PackageIcon::LocalPath(_)))
+        }
     }
 }
 
 fn matches_filter(p: &Package, f: SourceFilter) -> bool {
     match f {
         SourceFilter::All => true,
-        SourceFilter::Official => matches!(p.id.source, PackageSource::Parch(_) | PackageSource::Arch(_)),
+        SourceFilter::Official => matches!(
+            p.id.source,
+            PackageSource::Parch(_) | PackageSource::Arch(_)
+        ),
         SourceFilter::Aur => matches!(p.id.source, PackageSource::Aur),
         SourceFilter::Flatpak => matches!(p.id.source, PackageSource::Flatpak { .. }),
         SourceFilter::Updates => p.state == pastor_core::PackageState::UpdateAvailable,
     }
 }
 
-fn sort_packages(pkgs: &mut Vec<Package>, mode: SortMode) {
+fn sort_packages(pkgs: &mut [Package], mode: SortMode) {
     match mode {
-        SortMode::NameAsc => pkgs.sort_by(|a, b| a.display_title().to_lowercase().cmp(&b.display_title().to_lowercase())),
-        SortMode::NameDesc => pkgs.sort_by(|a, b| b.display_title().to_lowercase().cmp(&a.display_title().to_lowercase())),
-        SortMode::SizeDesc => pkgs.sort_by(|a, b| b.size_installed.unwrap_or(0).cmp(&a.size_installed.unwrap_or(0))),
+        SortMode::NameAsc => pkgs.sort_by(|a, b| {
+            a.display_title()
+                .to_lowercase()
+                .cmp(&b.display_title().to_lowercase())
+        }),
+        SortMode::NameDesc => pkgs.sort_by(|a, b| {
+            b.display_title()
+                .to_lowercase()
+                .cmp(&a.display_title().to_lowercase())
+        }),
+        SortMode::SizeDesc => pkgs.sort_by(|a, b| {
+            b.size_installed
+                .unwrap_or(0)
+                .cmp(&a.size_installed.unwrap_or(0))
+        }),
     }
 }
 
@@ -65,16 +85,29 @@ pub struct PackageListView {
     pub set_packages: Rc<dyn Fn(Vec<Package>)>,
 }
 
+/// Shared dependencies of a package list view: the data store, the live
+/// transaction monitor, and the two callbacks that open details and start
+/// transaction bars. Grouped so view constructors stay readable.
+pub struct PackageListActions {
+    pub store: Store,
+    pub monitor: TxMonitor,
+    pub on_select: Rc<dyn Fn(Package)>,
+    pub on_transaction_start: Rc<dyn Fn(TxEventReceiver)>,
+}
+
 pub fn create_package_list_view(
     title: &str,
     description: &str,
     packages: Vec<Package>,
-    store: Store,
-    monitor: TxMonitor,
-    on_select: impl Fn(Package) + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+    actions: PackageListActions,
     default_apps_only: bool,
 ) -> PackageListView {
+    let PackageListActions {
+        store,
+        monitor,
+        on_select,
+        on_transaction_start,
+    } = actions;
     let content_box = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
         .spacing(12)
@@ -92,7 +125,8 @@ pub fn create_package_list_view(
     // ListItem pointer (stable while the item exists). All access happens on
     // the GTK main thread; entries are cleared on unbind and item destroy so
     // recycled rows never leak monitor handlers.
-    let cells: Rc<RefCell<HashMap<usize, Rc<PackageRowWidgets>>>> = Rc::new(RefCell::new(HashMap::new()));
+    let cells: Rc<RefCell<HashMap<usize, Rc<PackageRowWidgets>>>> =
+        Rc::new(RefCell::new(HashMap::new()));
 
     let factory = gtk4::SignalListItemFactory::new();
     {
@@ -170,7 +204,8 @@ pub fn create_package_list_view(
         .build();
 
     // Grid View implementation (EXP-GRID)
-    let grid_cells: Rc<RefCell<HashMap<usize, Rc<PackageRowWidgets>>>> = Rc::new(RefCell::new(HashMap::new()));
+    let grid_cells: Rc<RefCell<HashMap<usize, Rc<PackageRowWidgets>>>> =
+        Rc::new(RefCell::new(HashMap::new()));
     let grid_factory = gtk4::SignalListItemFactory::new();
     {
         let cells = grid_cells.clone();
@@ -293,7 +328,9 @@ pub fn create_package_list_view(
         .hexpand(true)
         .tooltip_text(pastor_core::tr("Filter by source"))
         .build();
-    filter_dropdown.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr("Filter by source"))]);
+    filter_dropdown.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+        "Filter by source",
+    ))]);
 
     let sort_items = [
         pastor_core::tr("Name (A-Z)"),
@@ -321,14 +358,18 @@ pub fn create_package_list_view(
         .tooltip_text(pastor_core::tr("List view"))
         .active(true)
         .build();
-    btn_view_list.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr("List view"))]);
+    btn_view_list.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+        "List view",
+    ))]);
 
     let btn_view_grid = gtk4::ToggleButton::builder()
         .icon_name("view-grid-symbolic")
         .tooltip_text(pastor_core::tr("Grid view"))
         .group(&btn_view_list)
         .build();
-    btn_view_grid.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr("Grid view"))]);
+    btn_view_grid.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+        "Grid view",
+    ))]);
 
     {
         let vs = view_stack.clone();
@@ -372,9 +413,9 @@ pub fn create_package_list_view(
         .hexpand(true)
         .margin_bottom(4)
         .build();
-    search_filter_entry.update_property(&[gtk4::accessible::Property::Label(
-        pastor_core::tr("Filter packages by name or description..."),
-    )]);
+    search_filter_entry.update_property(&[gtk4::accessible::Property::Label(pastor_core::tr(
+        "Filter packages by name or description...",
+    ))]);
 
     content_box.append(&search_filter_entry);
     content_box.append(&controls_bar);
@@ -607,10 +648,9 @@ mod tests {
 
     #[test]
     fn test_grid_card_measurements() {
-        if !gtk4::is_initialized_main_thread() {
-            if gtk4::is_initialized() || gtk4::init().is_err() {
-                return;
-            }
+        if !gtk4::is_initialized_main_thread() && (gtk4::is_initialized() || gtk4::init().is_err())
+        {
+            return;
         }
         let store = Store::empty();
         let monitor = TxMonitor::new(&store);
@@ -638,12 +678,18 @@ mod tests {
             state: PackageState::NotInstalled,
         };
 
-        let card = PackageRowWidgets::build_card(&pkg, &store, &monitor, |_| {}, |_| {});
+        let card =
+            PackageRowWidgets::build_card(&pkg, &store, &monitor, Rc::new(|_| {}), Rc::new(|_| {}));
         let (min_w, _, _, _) = card.root().measure(gtk4::Orientation::Horizontal, -1);
         let (min_h, _, _, _) = card.root().measure(gtk4::Orientation::Vertical, 160);
 
-        assert!(min_w <= 160, "Card min width exceeds target column width: {min_w}");
-        assert!(min_h >= 100 && min_h <= 240, "Card min height out of expected range: {min_h}");
+        assert!(
+            min_w <= 160,
+            "Card min width exceeds target column width: {min_w}"
+        );
+        assert!(
+            (100..=240).contains(&min_h),
+            "Card min height out of expected range: {min_h}"
+        );
     }
 }
-

@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
 
+type CatalogEntry = Option<&'static HashMap<String, &'static str>>;
+type CatalogRegistry = RwLock<Option<HashMap<String, CatalogEntry>>>;
+
 static LANGUAGE_OVERRIDE: RwLock<Option<String>> = RwLock::new(None);
-static CATALOG_REGISTRY: RwLock<Option<HashMap<String, Option<&'static HashMap<String, &'static str>>>>> =
-    RwLock::new(None);
+static CATALOG_REGISTRY: CatalogRegistry = RwLock::new(None);
 
 #[derive(Debug, Clone)]
 pub struct LocaleMatcher {
@@ -21,12 +23,12 @@ impl LocaleMatcher {
         let mut preferred = Vec::new();
 
         // 1. Explicit runtime override if set
-        if let Ok(guard) = LANGUAGE_OVERRIDE.read() {
-            if let Some(ref lang) = *guard {
-                let cleaned = clean_locale(lang);
-                if !cleaned.is_empty() {
-                    preferred.push(cleaned);
-                }
+        if let Ok(guard) = LANGUAGE_OVERRIDE.read()
+            && let Some(ref lang) = *guard
+        {
+            let cleaned = clean_locale(lang);
+            if !cleaned.is_empty() {
+                preferred.push(cleaned);
             }
         }
 
@@ -34,7 +36,11 @@ impl LocaleMatcher {
         for var in &["LC_ALL", "LC_MESSAGES", "LANG"] {
             if let Ok(val) = std::env::var(var) {
                 let trimmed = clean_locale(&val);
-                if !trimmed.is_empty() && trimmed != "C" && trimmed != "POSIX" && !preferred.contains(&trimmed) {
+                if !trimmed.is_empty()
+                    && trimmed != "C"
+                    && trimmed != "POSIX"
+                    && !preferred.contains(&trimmed)
+                {
                     preferred.push(trimmed);
                 }
             }
@@ -44,7 +50,11 @@ impl LocaleMatcher {
         if let Ok(lang_var) = std::env::var("LANGUAGE") {
             for part in lang_var.split(':') {
                 let trimmed = clean_locale(part);
-                if !trimmed.is_empty() && trimmed != "C" && trimmed != "POSIX" && !preferred.contains(&trimmed) {
+                if !trimmed.is_empty()
+                    && trimmed != "C"
+                    && trimmed != "POSIX"
+                    && !preferred.contains(&trimmed)
+                {
                     preferred.push(trimmed);
                 }
             }
@@ -70,7 +80,9 @@ impl LocaleMatcher {
             }
         }
 
-        Self { preferred: with_bases }
+        Self {
+            preferred: with_bases,
+        }
     }
 
     pub fn new(preferred: Vec<String>) -> Self {
@@ -97,13 +109,21 @@ impl LocaleMatcher {
         };
 
         // Try exact match in preferred list
-        if let Some(idx) = self.preferred.iter().position(|p| p.eq_ignore_ascii_case(&lang)) {
+        if let Some(idx) = self
+            .preferred
+            .iter()
+            .position(|p| p.eq_ignore_ascii_case(&lang))
+        {
             return Some(idx);
         }
 
         // Try matching language base (e.g. xml:lang="fa-IR" -> base "fa" matching preferred "fa")
         let lang_base = lang.split('_').next().unwrap_or(&lang);
-        if let Some(idx) = self.preferred.iter().position(|p| p.eq_ignore_ascii_case(lang_base)) {
+        if let Some(idx) = self
+            .preferred
+            .iter()
+            .position(|p| p.eq_ignore_ascii_case(lang_base))
+        {
             return Some(idx + 1);
         }
 
@@ -129,12 +149,12 @@ pub fn clean_locale(raw: &str) -> String {
 /// Returns the currently active language code (e.g. "fa_IR", "fa", "en_US").
 pub fn active_language() -> String {
     // 1. Explicit runtime override
-    if let Ok(guard) = LANGUAGE_OVERRIDE.read() {
-        if let Some(ref lang) = *guard {
-            let cleaned = clean_locale(lang);
-            if !cleaned.is_empty() {
-                return cleaned;
-            }
+    if let Ok(guard) = LANGUAGE_OVERRIDE.read()
+        && let Some(ref lang) = *guard
+    {
+        let cleaned = clean_locale(lang);
+        if !cleaned.is_empty() {
+            return cleaned;
         }
     }
 
@@ -175,7 +195,10 @@ pub fn set_language(lang: Option<&str>) {
 pub fn is_rtl_language(lang: &str) -> bool {
     let clean = clean_locale(lang).to_lowercase();
     let base = clean.split('_').next().unwrap_or(&clean);
-    matches!(base, "fa" | "ar" | "he" | "ur" | "ckb" | "sd" | "ps" | "ug" | "yi")
+    matches!(
+        base,
+        "fa" | "ar" | "he" | "ur" | "ckb" | "sd" | "ps" | "ug" | "yi"
+    )
 }
 
 /// Returns true if the currently active language is a right-to-left language.
@@ -372,13 +395,12 @@ fn load_catalog_for_lang(lang: &str) -> Option<&'static HashMap<String, &'static
 
     let mut parsed: Option<PoCatalog> = None;
     for path in &search_paths {
-        if let Ok(bytes) = std::fs::read(path) {
-            if let Some(cat) = PoCatalog::parse_mo(&bytes) {
-                if !cat.is_empty() {
-                    parsed = Some(cat);
-                    break;
-                }
-            }
+        if let Ok(bytes) = std::fs::read(path)
+            && let Some(cat) = PoCatalog::parse_mo(&bytes)
+            && !cat.is_empty()
+        {
+            parsed = Some(cat);
+            break;
         }
     }
 
@@ -405,12 +427,11 @@ fn get_or_load_catalog(lang: &str) -> Option<&'static HashMap<String, &'static s
     let base = clean.split('_').next().unwrap_or(&clean).to_string();
 
     {
-        if let Ok(reg) = CATALOG_REGISTRY.read() {
-            if let Some(ref cache) = *reg {
-                if let Some(entry) = cache.get(&clean).or_else(|| cache.get(&base)) {
-                    return *entry;
-                }
-            }
+        if let Ok(reg) = CATALOG_REGISTRY.read()
+            && let Some(ref cache) = *reg
+            && let Some(entry) = cache.get(&clean).or_else(|| cache.get(&base))
+        {
+            return *entry;
         }
     }
 
@@ -436,27 +457,25 @@ pub fn tr(text: &str) -> &str {
         return text;
     }
 
-    if let Some(cat) = get_or_load_catalog(&lang) {
-        if let Some(&trans) = cat.get(text) {
-            if !trans.is_empty() {
-                return trans;
-            }
-        }
+    if let Some(cat) = get_or_load_catalog(&lang)
+        && let Some(&trans) = cat.get(text)
+        && !trans.is_empty()
+    {
+        return trans;
     }
 
     // Fallback to embedded catalogs if the loaded system/local .mo file is outdated or missing keys
     if base == "fa" {
-        if let Some(trans) = persian_po_catalog().get(text) {
-            if !trans.is_empty() {
-                return trans;
-            }
+        if let Some(trans) = persian_po_catalog().get(text)
+            && !trans.is_empty()
+        {
+            return trans;
         }
-    } else if base == "ar" {
-        if let Some(trans) = arabic_po_catalog().get(text) {
-            if !trans.is_empty() {
-                return trans;
-            }
-        }
+    } else if base == "ar"
+        && let Some(trans) = arabic_po_catalog().get(text)
+        && !trans.is_empty()
+    {
+        return trans;
     }
 
     text
@@ -473,27 +492,25 @@ pub fn tr_static(text: &'static str) -> &'static str {
         return text;
     }
 
-    if let Some(cat) = get_or_load_catalog(&lang) {
-        if let Some(&trans) = cat.get(text) {
-            if !trans.is_empty() {
-                return trans;
-            }
-        }
+    if let Some(cat) = get_or_load_catalog(&lang)
+        && let Some(&trans) = cat.get(text)
+        && !trans.is_empty()
+    {
+        return trans;
     }
 
     // Fallback to embedded catalogs if the loaded system/local .mo file is outdated or missing keys
     if base == "fa" {
-        if let Some(trans) = persian_po_catalog().get(text) {
-            if !trans.is_empty() {
-                return trans;
-            }
+        if let Some(trans) = persian_po_catalog().get(text)
+            && !trans.is_empty()
+        {
+            return trans;
         }
-    } else if base == "ar" {
-        if let Some(trans) = arabic_po_catalog().get(text) {
-            if !trans.is_empty() {
-                return trans;
-            }
-        }
+    } else if base == "ar"
+        && let Some(trans) = arabic_po_catalog().get(text)
+        && !trans.is_empty()
+    {
+        return trans;
     }
 
     text
@@ -606,13 +623,13 @@ impl LocalizedDescription {
     }
 
     pub fn end_description_tag(&mut self) {
-        if !self.is_block_rejected {
-            if let Some(score) = self.current_block_score {
-                if !self.current_block_paragraphs.is_empty() && score < self.best_score {
-                    self.best_score = score;
-                    self.best_paragraphs = std::mem::take(&mut self.current_block_paragraphs);
-                }
-            }
+        if !self.is_block_rejected
+            && let Some(score) = self.current_block_score
+            && !self.current_block_paragraphs.is_empty()
+            && score < self.best_score
+        {
+            self.best_score = score;
+            self.best_paragraphs = std::mem::take(&mut self.current_block_paragraphs);
         }
         self.current_block_paragraphs.clear();
         self.current_block_score = None;
@@ -650,7 +667,12 @@ mod tests {
 
     #[test]
     fn test_locale_matching_persian_preference() {
-        let matcher = LocaleMatcher::new(vec!["fa_IR".into(), "fa".into(), "en_US".into(), "en".into()]);
+        let matcher = LocaleMatcher::new(vec![
+            "fa_IR".into(),
+            "fa".into(),
+            "en_US".into(),
+            "en".into(),
+        ]);
         let fa_score = matcher.score(Some("fa")).unwrap();
         let en_score = matcher.score(Some("en")).unwrap();
         assert!(fa_score < en_score);
@@ -659,7 +681,12 @@ mod tests {
 
     #[test]
     fn test_localized_description_selection() {
-        let matcher = LocaleMatcher::new(vec!["fa_IR".into(), "fa".into(), "en_US".into(), "en".into()]);
+        let matcher = LocaleMatcher::new(vec![
+            "fa_IR".into(),
+            "fa".into(),
+            "en_US".into(),
+            "en".into(),
+        ]);
         let mut desc = LocalizedDescription::new();
 
         // 1. English description block
@@ -733,7 +760,10 @@ mod tests {
         assert_eq!(tr("Parch Doctor"), "پزشک پارچ");
         assert_eq!(tr("Snapshots"), "نقاط بازیابی");
         assert_eq!(tr("Snapper System Snapshots"), "نقاط بازیابی سیستم Snapper");
-        assert_eq!(tr("A complete store for Parch GNU/Linux."), "یک فروشگاه کامل برای پارچ گنو/لینوکس.");
+        assert_eq!(
+            tr("A complete store for Parch GNU/Linux."),
+            "یک فروشگاه کامل برای پارچ گنو/لینوکس."
+        );
 
         // Reset
         set_persian_mode(None);
@@ -775,7 +805,10 @@ mod tests {
         assert_eq!(tr("Parch Doctor"), "طبيب بارتش");
         assert_eq!(tr("Snapshots"), "اللقطات");
         assert_eq!(tr("Snapper System Snapshots"), "لقطات نظام Snapper");
-        assert_eq!(tr("A complete store for Parch GNU/Linux."), "متجر متكامل لنظام بارتش غنو/لينكس.");
+        assert_eq!(
+            tr("A complete store for Parch GNU/Linux."),
+            "متجر متكامل لنظام بارتش غنو/لينكس."
+        );
 
         // Clean reset
         set_language(None);
@@ -806,12 +839,12 @@ msgstr "بدرود"
 
         let mut mo_bytes = Vec::new();
         mo_bytes.extend_from_slice(&0x950412de_u32.to_le_bytes()); // magic
-        mo_bytes.extend_from_slice(&0_u32.to_le_bytes());          // revision
-        mo_bytes.extend_from_slice(&1_u32.to_le_bytes());          // num_strings
-        mo_bytes.extend_from_slice(&28_u32.to_le_bytes());         // orig_table_offset
-        mo_bytes.extend_from_slice(&36_u32.to_le_bytes());         // trans_table_offset
-        mo_bytes.extend_from_slice(&0_u32.to_le_bytes());          // hash table size
-        mo_bytes.extend_from_slice(&0_u32.to_le_bytes());          // hash table offset
+        mo_bytes.extend_from_slice(&0_u32.to_le_bytes()); // revision
+        mo_bytes.extend_from_slice(&1_u32.to_le_bytes()); // num_strings
+        mo_bytes.extend_from_slice(&28_u32.to_le_bytes()); // orig_table_offset
+        mo_bytes.extend_from_slice(&36_u32.to_le_bytes()); // trans_table_offset
+        mo_bytes.extend_from_slice(&0_u32.to_le_bytes()); // hash table size
+        mo_bytes.extend_from_slice(&0_u32.to_le_bytes()); // hash table offset
         // Orig table entry: len, offset
         mo_bytes.extend_from_slice(&(orig_str.len() as u32 - 1).to_le_bytes());
         mo_bytes.extend_from_slice(&orig_offset.to_le_bytes());
@@ -822,7 +855,8 @@ msgstr "بدرود"
         mo_bytes.extend_from_slice(orig_str);
         mo_bytes.extend_from_slice(trans_str);
 
-        let parsed_mo = PoCatalog::parse_mo(&mo_bytes).expect("Failed to parse valid synthetic MO binary");
+        let parsed_mo =
+            PoCatalog::parse_mo(&mo_bytes).expect("Failed to parse valid synthetic MO binary");
         assert_eq!(parsed_mo.get("Test"), Some("آزمون"));
     }
 }

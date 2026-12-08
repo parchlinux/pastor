@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk4::glib;
-use pastor_core::{Package, PackageIcon, PackageSource, PackageState};
+use pastor_core::{Package, PackageIcon, PackageSource, PackageState, TxEventReceiver};
 use pastor_store::Store;
 
 use super::package_row::create_package_row;
@@ -30,7 +30,7 @@ pub fn create_updates_view(
     store: Store,
     monitor: TxMonitor,
     on_select: impl Fn(Package) + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+    on_transaction_start: impl Fn(TxEventReceiver) + 'static + Clone,
 ) -> UpdatesViewHandle {
     let scrolled = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -50,10 +50,12 @@ pub fn create_updates_view(
         .hexpand(true)
         .build();
 
-    let load_ref: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let load_ref: crate::slots::RefreshSlot = Rc::new(RefCell::new(None));
 
     let error_banner = adw::Banner::builder()
-        .title(pastor_core::tr("Could not check for updates. Check your connection and try again."))
+        .title(pastor_core::tr(
+            "Could not check for updates. Check your connection and try again.",
+        ))
         .button_label(pastor_core::tr("Retry"))
         .revealed(false)
         .build();
@@ -110,7 +112,9 @@ pub fn create_updates_view(
             loading_box.append(&spinner);
 
             let lbl = gtk4::Label::builder()
-                .label(pastor_core::tr("Checking for application and system updates…"))
+                .label(pastor_core::tr(
+                    "Checking for application and system updates…",
+                ))
                 .css_classes(["dim-label"])
                 .build();
             loading_box.append(&lbl);
@@ -134,7 +138,9 @@ pub fn create_updates_view(
                         let status_page = adw::StatusPage::builder()
                             .icon_name("network-error-symbolic")
                             .title(pastor_core::tr("Error checking for updates"))
-                            .description(pastor_core::tr("Could not check for updates. Check your connection and try again."))
+                            .description(pastor_core::tr(
+                                "Could not check for updates. Check your connection and try again.",
+                            ))
                             .build();
                         dyn_box_c.append(&status_page);
                         error_banner_c.set_revealed(true);
@@ -170,9 +176,9 @@ fn render_updates(
     store: Store,
     monitor: TxMonitor,
     on_select: impl Fn(Package) + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+    on_transaction_start: impl Fn(TxEventReceiver) + 'static + Clone,
     dyn_box: gtk4::Box,
-    load_ref: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
+    load_ref: crate::slots::RefreshSlot,
     updates: Vec<pastor_core::PackageUpdate>,
 ) {
     let store_c = store.clone();
@@ -247,42 +253,46 @@ fn render_updates(
             return;
         }
 
-        let update_ids: Vec<pastor_core::PackageId> = updates.iter().map(|u| u.id.clone()).collect();
+        let update_ids: Vec<pastor_core::PackageId> =
+            updates.iter().map(|u| u.id.clone()).collect();
         let mut batch_pkgs = store_c.get_packages_batch(&update_ids).await;
 
-        let pkgs: Vec<Package> = updates.into_iter().map(|up| {
-            if let Some(mut p) = batch_pkgs.remove(&up.id) {
-                p.state = PackageState::UpdateAvailable;
-                p.installed_version = Some(up.current_version.clone());
-                p.version = up.new_version.clone();
-                p.size_download = up.download_size;
-                if p.changelog.is_none() {
-                    p.changelog = up.changelog.clone();
+        let pkgs: Vec<Package> = updates
+            .into_iter()
+            .map(|up| {
+                if let Some(mut p) = batch_pkgs.remove(&up.id) {
+                    p.state = PackageState::UpdateAvailable;
+                    p.installed_version = Some(up.current_version.clone());
+                    p.version = up.new_version.clone();
+                    p.size_download = up.download_size;
+                    if p.changelog.is_none() {
+                        p.changelog = up.changelog.clone();
+                    }
+                    p
+                } else {
+                    Package {
+                        id: up.id.clone(),
+                        name: up.id.name.clone(),
+                        display_name: Some(up.id.name.clone()),
+                        version: up.new_version.clone(),
+                        installed_version: Some(up.current_version.clone()),
+                        summary: format!("Update: {} → {}", up.current_version, up.new_version),
+                        description: up.changelog.clone(),
+                        icon: Some(PackageIcon::Themed("package-x-generic".to_string())),
+                        screenshots: vec![],
+                        homepage: None,
+                        license: None,
+                        maintainer: None,
+                        categories: vec![],
+                        size_installed: None,
+                        size_download: up.download_size,
+                        dependencies: vec![],
+                        changelog: up.changelog.clone(),
+                        state: PackageState::UpdateAvailable,
+                    }
                 }
-                p
-            } else {
-                Package {
-                    id: up.id.clone(),
-                    name: up.id.name.clone(),
-                    display_name: Some(up.id.name.clone()),
-                    version: up.new_version.clone(),
-                    installed_version: Some(up.current_version.clone()),
-                    summary: format!("Update: {} → {}", up.current_version, up.new_version),
-                    description: up.changelog.clone(),
-                    icon: Some(PackageIcon::Themed("package-x-generic".to_string())),
-                    screenshots: vec![],
-                    homepage: None,
-                    license: None,
-                    maintainer: None,
-                    categories: vec![],
-                    size_installed: None,
-                    size_download: up.download_size,
-                    dependencies: vec![],
-                    changelog: up.changelog.clone(),
-                    state: PackageState::UpdateAvailable,
-                }
-            }
-        }).collect();
+            })
+            .collect();
 
         // Top Summary Card (Responsive vertical card structure with header and actions rows)
         let summary_card = gtk4::Box::builder()
@@ -335,7 +345,9 @@ fn render_updates(
         text_box.append(&title_lbl);
 
         let sub_lbl = gtk4::Label::builder()
-            .label(pastor_core::tr("Updates are installed safely. Snapper snapshots are created prior to applying."))
+            .label(pastor_core::tr(
+                "Updates are installed safely. Snapper snapshots are created prior to applying.",
+            ))
             .css_classes(["dim-label"])
             .halign(gtk4::Align::Start)
             .wrap(true)
@@ -387,10 +399,8 @@ fn render_updates(
                     }
                     let _ = tx_forward.send(evt).await;
                 }
-                if saw_terminal {
-                    if let Some(f) = retrig.borrow().as_ref() {
-                        f();
-                    }
+                if saw_terminal && let Some(f) = retrig.borrow().as_ref() {
+                    f();
                 }
             });
         });
@@ -398,12 +408,18 @@ fn render_updates(
         let total_download_size: u64 = pkgs.iter().filter_map(|p| p.size_download).sum();
         let update_all_label = if pastor_core::is_persian() {
             if total_download_size > 0 {
-                format!("به‌روزرسانی همه ({})", pastor_core::format_size(total_download_size))
+                format!(
+                    "به‌روزرسانی همه ({})",
+                    pastor_core::format_size(total_download_size)
+                )
             } else {
                 "به‌روزرسانی همه".to_string()
             }
         } else if total_download_size > 0 {
-            format!("Update All ({})", pastor_core::format_size(total_download_size))
+            format!(
+                "Update All ({})",
+                pastor_core::format_size(total_download_size)
+            )
         } else {
             "Update All".to_string()
         };
@@ -436,10 +452,8 @@ fn render_updates(
                     }
                     let _ = tx_forward.send(evt).await;
                 }
-                if saw_terminal {
-                    if let Some(f) = retrig.borrow().as_ref() {
-                        f();
-                    }
+                if saw_terminal && let Some(f) = retrig.borrow().as_ref() {
+                    f();
                 }
             });
         });
@@ -490,7 +504,13 @@ fn render_updates(
                 .build();
 
             for p in group_pkgs.iter() {
-                let row = create_package_row(p, &store_c, &monitor, on_sel_c.clone(), on_tx_c.clone());
+                let row = create_package_row(
+                    p,
+                    &store_c,
+                    &monitor,
+                    Rc::new(on_sel_c.clone()),
+                    Rc::new(on_tx_c.clone()),
+                );
                 list_box.append(&row);
             }
 

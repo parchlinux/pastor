@@ -31,8 +31,13 @@ package() {
 "#;
 
     let findings = HeuristicScanner::scan_content("PKGBUILD", malicious_pkgbuild);
-    assert!(!findings.is_empty(), "Scanner must detect npm install dropper in PKGBUILD");
-    let npm_finding = findings.iter().find(|f| f.rule_id == "AUR-R001-NPM-BUN-DROPPER");
+    assert!(
+        !findings.is_empty(),
+        "Scanner must detect npm install dropper in PKGBUILD"
+    );
+    let npm_finding = findings
+        .iter()
+        .find(|f| f.rule_id == "AUR-R001-NPM-BUN-DROPPER");
     assert!(npm_finding.is_some());
     assert_eq!(npm_finding.unwrap().severity, RuleSeverity::Critical);
 }
@@ -53,12 +58,19 @@ post_upgrade() {
 "#;
 
     let findings = HeuristicScanner::scan_content(".install", malicious_install_hook);
-    assert!(!findings.is_empty(), "Scanner must flag malicious .install hook");
-    let pipe_finding = findings.iter().find(|f| f.rule_id == "AUR-R002-REMOTE-PIPE-EXEC");
+    assert!(
+        !findings.is_empty(),
+        "Scanner must flag malicious .install hook"
+    );
+    let pipe_finding = findings
+        .iter()
+        .find(|f| f.rule_id == "AUR-R002-REMOTE-PIPE-EXEC");
     assert!(pipe_finding.is_some());
     assert_eq!(pipe_finding.unwrap().severity, RuleSeverity::Critical);
 
-    let ip_finding = findings.iter().find(|f| f.rule_id == "AUR-R005-RAW-IP-TARGET");
+    let ip_finding = findings
+        .iter()
+        .find(|f| f.rule_id == "AUR-R005-RAW-IP-TARGET");
     assert!(ip_finding.is_some());
     assert_eq!(ip_finding.unwrap().severity, RuleSeverity::High);
 }
@@ -75,7 +87,9 @@ build() {
 "#;
 
     let findings = HeuristicScanner::scan_content("PKGBUILD", credential_stealer);
-    assert!(findings.iter().any(|f| f.rule_id == "AUR-R004-CREDENTIAL-HARVESTING"));
+    assert!(findings
+        .iter()
+        .any(|f| f.rule_id == "AUR-R004-CREDENTIAL-HARVESTING"));
 }
 
 #[test]
@@ -105,7 +119,10 @@ package() {
 "#;
 
     let findings = HeuristicScanner::scan_content("PKGBUILD", clean_pkgbuild);
-    assert!(findings.is_empty(), "Clean PKGBUILD should not trigger any security warnings");
+    assert!(
+        findings.is_empty(),
+        "Clean PKGBUILD should not trigger any security warnings"
+    );
 }
 
 #[test]
@@ -132,7 +149,10 @@ fn test_maintainer_trust_reset_on_change() {
             current: "attacker_account".to_string()
         }
     );
-    assert!(report_changed.is_review_required, "Maintainer change must trigger strict review");
+    assert!(
+        report_changed.is_review_required,
+        "Maintainer change must trigger strict review"
+    );
 
     // Check first install
     let report_first = TrustReport::assess("brand-new-pkg", Some("alice"), &state);
@@ -226,7 +246,11 @@ build() {
     let findings = HeuristicScanner::scan_content("PKGBUILD", obfuscated_evasion);
     // Verifies that dynamic variable expansion is outside static single-line regex scope,
     // which is why the AUR human review dialog and blocking gate are mandatory.
-    let direct_curl = findings.iter().any(|f| f.rule_id == "AUR-R002-REMOTE-PIPE-EXEC");
-    assert!(!direct_curl, "Static regex does not evaluate shell variable expansions");
+    let direct_curl = findings
+        .iter()
+        .any(|f| f.rule_id == "AUR-R002-REMOTE-PIPE-EXEC");
+    assert!(
+        !direct_curl,
+        "Static regex does not evaluate shell variable expansions"
+    );
 }
-

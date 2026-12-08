@@ -4,7 +4,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk4::{gdk, gio, glib};
 use pastor_core::{
-    format_size, install_appimage, launch_appimage, tr, AppImageMetadata, Package, PackageSource,
+    AppImageMetadata, Package, PackageSource, format_size, install_appimage, launch_appimage, tr,
 };
 
 fn source_label(source: &PackageSource) -> &'static str {
@@ -230,7 +230,9 @@ pub fn populate_inspect_view(
         .build();
 
     let dmg_hint = gtk4::Label::builder()
-        .label(tr("Drag the application onto the Applications folder to install"))
+        .label(tr(
+            "Drag the application onto the Applications folder to install",
+        ))
         .halign(gtk4::Align::Center)
         .wrap(true)
         .css_classes(["heading"])
@@ -319,7 +321,10 @@ pub fn populate_inspect_view(
     apps_tile.append(&folder_lbl);
 
     {
-        let drop_target = gtk4::DropTarget::new(gio::File::static_type(), gdk::DragAction::COPY | gdk::DragAction::MOVE);
+        let drop_target = gtk4::DropTarget::new(
+            gio::File::static_type(),
+            gdk::DragAction::COPY | gdk::DragAction::MOVE,
+        );
         let zone_enter = apps_tile.clone();
         drop_target.connect_enter(move |_, _, _| {
             zone_enter.remove_css_class("dmg-drop-zone");
@@ -337,11 +342,11 @@ pub fn populate_inspect_view(
         drop_target.connect_drop(move |_, value, _, _| {
             zone_drop.remove_css_class("dmg-drop-zone-active");
             zone_drop.add_css_class("dmg-drop-zone");
-            if let Ok(file) = value.get::<gio::File>() {
-                if let Some(p) = file.path() {
-                    inst_cb(p);
-                    return true;
-                }
+            if let Ok(file) = value.get::<gio::File>()
+                && let Some(p) = file.path()
+            {
+                inst_cb(p);
+                return true;
             }
             inst_cb(fallback_path.clone());
             true

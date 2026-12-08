@@ -1,10 +1,10 @@
-use std::{
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-};
 use pastor_core::{
     error::PastorError,
     transaction::{TransactionEvent, TransactionStep},
+};
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 use tokio::sync::mpsc::Sender;
 
@@ -28,26 +28,56 @@ impl BwrapSandbox {
             "--unshare-pid",
             "--unshare-uts",
             // Note: network namespace is NOT unshared so source compilation (cargo, go, git, npm) can fetch dependencies
-            "--ro-bind", "/usr", "/usr",
-            "--symlink", "usr/bin", "/bin",
-            "--symlink", "usr/lib", "/lib",
-            "--symlink", "usr/lib", "/lib64",
-            "--ro-bind", "/etc", "/etc",
-            "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
-            "--ro-bind-try", "/run/NetworkManager", "/run/NetworkManager",
-            "--ro-bind-try", "/run/resolvconf", "/run/resolvconf",
-            "--proc", "/proc",
-            "--dev", "/dev",
-            "--tmpfs", "/tmp",
-            "--bind", bdir.to_str().unwrap(), bdir.to_str().unwrap(),
-            "--chdir", bdir.to_str().unwrap(),
-            "--setenv", "PATH", "/usr/bin:/bin",
-            "--setenv", "HOME", bdir.to_str().unwrap(),
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "--symlink",
+            "usr/bin",
+            "/bin",
+            "--symlink",
+            "usr/lib",
+            "/lib",
+            "--symlink",
+            "usr/lib",
+            "/lib64",
+            "--ro-bind",
+            "/etc",
+            "/etc",
+            "--ro-bind-try",
+            "/run/systemd/resolve",
+            "/run/systemd/resolve",
+            "--ro-bind-try",
+            "/run/NetworkManager",
+            "/run/NetworkManager",
+            "--ro-bind-try",
+            "/run/resolvconf",
+            "/run/resolvconf",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--tmpfs",
+            "/tmp",
+            "--bind",
+            bdir.to_str().unwrap(),
+            bdir.to_str().unwrap(),
+            "--chdir",
+            bdir.to_str().unwrap(),
+            "--setenv",
+            "PATH",
+            "/usr/bin:/bin",
+            "--setenv",
+            "HOME",
+            bdir.to_str().unwrap(),
         ]);
 
         for (k, v) in std::env::vars() {
             let upper = k.to_uppercase();
-            if upper.contains("PROXY") || upper.contains("SSL") || upper == "LANG" || upper == "LC_ALL" {
+            if upper.contains("PROXY")
+                || upper.contains("SSL")
+                || upper == "LANG"
+                || upper == "LC_ALL"
+            {
                 cmd.args(["--setenv", &k, &v]);
             }
         }
@@ -68,7 +98,8 @@ impl BwrapSandbox {
                     speed_bps: 0,
                 },
                 progress_fraction: 0.2,
-                log_message: "Sandbox Phase A: Fetching and verifying upstream sources...".to_string(),
+                log_message: "Sandbox Phase A: Fetching and verifying upstream sources..."
+                    .to_string(),
             })
             .await;
 
@@ -76,12 +107,7 @@ impl BwrapSandbox {
         tokio::task::spawn_blocking(move || {
             let mut cmd = Command::new("bwrap");
             Self::apply_common_args(&mut cmd, &bdir);
-            cmd.args([
-                "makepkg",
-                "--nobuild",
-                "--noconfirm",
-                "--nodeps",
-            ]);
+            cmd.args(["makepkg", "--nobuild", "--noconfirm", "--nodeps"]);
 
             cmd.stdout(Stdio::piped());
             cmd.stderr(Stdio::piped());
@@ -186,7 +212,8 @@ impl BwrapSandbox {
 
             found_pkg.ok_or_else(|| PastorError::BackendError {
                 backend: "aur".into(),
-                message: "No compiled .pkg.tar artifact found after sandboxed makepkg completed".into(),
+                message: "No compiled .pkg.tar artifact found after sandboxed makepkg completed"
+                    .into(),
             })
         })
         .await
@@ -201,7 +228,10 @@ impl BwrapSandbox {
                 progress_fraction: 0.8,
                 log_message: format!(
                     "Sandbox build successful: {}",
-                    compiled_pkg.file_name().and_then(|n| n.to_str()).unwrap_or("package")
+                    compiled_pkg
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("package")
                 ),
             })
             .await;

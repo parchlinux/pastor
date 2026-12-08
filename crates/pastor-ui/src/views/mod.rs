@@ -20,10 +20,11 @@ pub use downgrade_view::create_downgrade_view;
 pub use explore_view::create_explore_view;
 pub use package_details_view::create_package_details_view;
 #[allow(unused_imports)]
-pub use package_list_view::{create_loading_view, create_package_list_view, PackageListView};
+pub use package_list_view::{
+    PackageListActions, PackageListView, create_loading_view, create_package_list_view,
+};
 pub use settings_view::show_settings_window;
 pub use snapshots_view::create_snapshots_view;
 pub use transaction_bar::TransactionBar;
 #[allow(unused_imports)]
-pub use updates_view::{create_updates_view, UpdatesViewHandle};
-
+pub use updates_view::{UpdatesViewHandle, create_updates_view};

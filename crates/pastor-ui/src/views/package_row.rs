@@ -44,8 +44,12 @@ pub fn create_pkg_icon(pkg: &Package, size: i32) -> gtk4::Image {
 
 fn source_badge(source: &pastor_core::PackageSource) -> (&'static str, &'static str) {
     match source {
-        pastor_core::PackageSource::Parch(pastor_core::ParchRepoType::World) => ("Parch", "parch-badge-world"),
-        pastor_core::PackageSource::Parch(pastor_core::ParchRepoType::Void) => ("Void", "parch-badge-void"),
+        pastor_core::PackageSource::Parch(pastor_core::ParchRepoType::World) => {
+            ("Parch", "parch-badge-world")
+        }
+        pastor_core::PackageSource::Parch(pastor_core::ParchRepoType::Void) => {
+            ("Void", "parch-badge-void")
+        }
         pastor_core::PackageSource::Arch(_) => ("Arch", "parch-badge-arch"),
         pastor_core::PackageSource::Aur => ("AUR", "parch-badge-aur"),
         pastor_core::PackageSource::Flatpak { .. } => ("Flatpak", "parch-badge-flatpak"),
@@ -56,13 +60,18 @@ fn source_badge(source: &pastor_core::PackageSource) -> (&'static str, &'static 
 
 #[allow(dead_code)]
 fn version_string(pkg: &Package) -> String {
-    if pkg.state == PackageState::UpdateAvailable {
-        if let Some(ref cur) = pkg.installed_version {
-            if let Some(dl_sz) = pkg.size_download {
-                return format!("{} → {} · {}", cur, pkg.version, pastor_core::format_size(dl_sz));
-            }
-            return format!("{} → {}", cur, pkg.version);
+    if pkg.state == PackageState::UpdateAvailable
+        && let Some(ref cur) = pkg.installed_version
+    {
+        if let Some(dl_sz) = pkg.size_download {
+            return format!(
+                "{} → {} · {}",
+                cur,
+                pkg.version,
+                pastor_core::format_size(dl_sz)
+            );
         }
+        return format!("{} → {}", cur, pkg.version);
     }
     format!("v{}", pkg.version)
 }
@@ -122,8 +131,8 @@ impl PackageRowWidgets {
         pkg: &Package,
         store: &Store,
         monitor: &TxMonitor,
-        on_select: impl Fn(Package) + 'static + Clone,
-        on_transaction_start: impl Fn(Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+        on_select: Rc<dyn Fn(Package)>,
+        on_transaction_start: Rc<dyn Fn(Receiver<pastor_core::TransactionEvent>)>,
     ) -> Self {
         let main_box = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
@@ -299,60 +308,63 @@ impl PackageRowWidgets {
             let pbox_c = cancel_box.clone();
             let btn_status_c = btn_status.clone();
 
-            action_btn.connect_clicked(move |_| {
-                match pkg_c.state {
-                    PackageState::NotInstalled | PackageState::UpdateAvailable => {
-                        if matches!(pkg_c.id.source, pastor_core::PackageSource::Aur) {
-                            let s_aur = store_c.clone();
-                            let p_aur = pkg_c.clone();
-                            let tx_start = on_tx.clone();
-                            let btn = btn_c.clone();
-                            let qu = qu_c.clone();
-                            let pbox = pbox_c.clone();
-                            let btn_status = btn_status_c.clone();
-                            btn.set_sensitive(false);
+            action_btn.connect_clicked(move |_| match pkg_c.state {
+                PackageState::NotInstalled | PackageState::UpdateAvailable => {
+                    if matches!(pkg_c.id.source, pastor_core::PackageSource::Aur) {
+                        let s_aur = store_c.clone();
+                        let p_aur = pkg_c.clone();
+                        let tx_start = on_tx.clone();
+                        let btn = btn_c.clone();
+                        let qu = qu_c.clone();
+                        let pbox = pbox_c.clone();
+                        let btn_status = btn_status_c.clone();
+                        btn.set_sensitive(false);
 
-                            glib::spawn_future_local(async move {
-                                match s_aur.prepare_aur_scan(&p_aur.name).await {
-                                    Ok((_commit, trust, scan_report, diff, missing_deps)) => {
-                                        btn.set_sensitive(true);
-                                        let p_name_for_cb = p_aur.name.clone();
-                                        let dialog_parent = btn.clone();
-                                        crate::dialogs::show_aur_review_dialog(
-                                            &dialog_parent,
-                                            &p_aur.name,
-                                            &p_aur.version,
-                                            &trust,
-                                            &scan_report,
-                                            &diff,
-                                            &missing_deps,
-                                            move |use_sandbox| {
-                                                s_aur.set_aur_sandbox_enabled(&p_name_for_cb, use_sandbox);
-                                                set_installing_look(&btn, &btn_status, &qu, &pbox);
-                                                let rx = s_aur.install(p_aur.id.clone());
-                                                tx_start(rx);
-                                            },
-                                        );
-                                    }
-                                    Err(e) => {
-                                        btn.set_sensitive(true);
-                                        tracing::error!("Failed to prepare AUR review: {e}");
-                                    }
+                        glib::spawn_future_local(async move {
+                            match s_aur.prepare_aur_scan(&p_aur.name).await {
+                                Ok((_commit, trust, scan_report, diff, missing_deps)) => {
+                                    btn.set_sensitive(true);
+                                    let p_name_for_cb = p_aur.name.clone();
+                                    let dialog_parent = btn.clone();
+                                    crate::dialogs::show_aur_review_dialog(
+                                        &dialog_parent,
+                                        crate::dialogs::aur_review_dialog::AurReviewContext {
+                                            pkg_name: &p_aur.name,
+                                            pkg_version: &p_aur.version,
+                                            trust: &trust,
+                                            scan_report: &scan_report,
+                                            diff_text: &diff,
+                                            missing_deps: &missing_deps,
+                                        },
+                                        move |use_sandbox| {
+                                            s_aur.set_aur_sandbox_enabled(
+                                                &p_name_for_cb,
+                                                use_sandbox,
+                                            );
+                                            set_installing_look(&btn, &btn_status, &qu, &pbox);
+                                            let rx = s_aur.install(p_aur.id.clone());
+                                            tx_start(rx);
+                                        },
+                                    );
                                 }
-                            });
-                        } else {
-                            set_installing_look(&btn_c, &btn_status_c, &qu_c, &pbox_c);
-                            let rx = store_c.install(pkg_c.id.clone());
-                            on_tx(rx);
-                        }
-                    }
-                    PackageState::Installed => {
+                                Err(e) => {
+                                    btn.set_sensitive(true);
+                                    tracing::error!("Failed to prepare AUR review: {e}");
+                                }
+                            }
+                        });
+                    } else {
                         set_installing_look(&btn_c, &btn_status_c, &qu_c, &pbox_c);
-                        let rx = store_c.remove(pkg_c.id.clone());
+                        let rx = store_c.install(pkg_c.id.clone());
                         on_tx(rx);
                     }
-                    PackageState::Processing => {}
                 }
+                PackageState::Installed => {
+                    set_installing_look(&btn_c, &btn_status_c, &qu_c, &pbox_c);
+                    let rx = store_c.remove(pkg_c.id.clone());
+                    on_tx(rx);
+                }
+                PackageState::Processing => {}
             });
         }
 
@@ -403,8 +415,8 @@ impl PackageRowWidgets {
         pkg: &Package,
         store: &Store,
         monitor: &TxMonitor,
-        on_select: impl Fn(Package) + 'static + Clone,
-        on_transaction_start: impl Fn(Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+        on_select: Rc<dyn Fn(Package)>,
+        on_transaction_start: Rc<dyn Fn(Receiver<pastor_core::TransactionEvent>)>,
     ) -> Self {
         let card_box = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
@@ -557,60 +569,63 @@ impl PackageRowWidgets {
             let pbox_c = cancel_box.clone();
             let btn_status_c = btn_status.clone();
 
-            action_btn.connect_clicked(move |_| {
-                match pkg_c.state {
-                    PackageState::NotInstalled | PackageState::UpdateAvailable => {
-                        if matches!(pkg_c.id.source, pastor_core::PackageSource::Aur) {
-                            let s_aur = store_c.clone();
-                            let p_aur = pkg_c.clone();
-                            let tx_start = on_tx.clone();
-                            let btn = btn_c.clone();
-                            let qu = qu_c.clone();
-                            let pbox = pbox_c.clone();
-                            let btn_status = btn_status_c.clone();
-                            btn.set_sensitive(false);
+            action_btn.connect_clicked(move |_| match pkg_c.state {
+                PackageState::NotInstalled | PackageState::UpdateAvailable => {
+                    if matches!(pkg_c.id.source, pastor_core::PackageSource::Aur) {
+                        let s_aur = store_c.clone();
+                        let p_aur = pkg_c.clone();
+                        let tx_start = on_tx.clone();
+                        let btn = btn_c.clone();
+                        let qu = qu_c.clone();
+                        let pbox = pbox_c.clone();
+                        let btn_status = btn_status_c.clone();
+                        btn.set_sensitive(false);
 
-                            glib::spawn_future_local(async move {
-                                match s_aur.prepare_aur_scan(&p_aur.name).await {
-                                    Ok((_commit, trust, scan_report, diff, missing_deps)) => {
-                                        btn.set_sensitive(true);
-                                        let p_name_for_cb = p_aur.name.clone();
-                                        let dialog_parent = btn.clone();
-                                        crate::dialogs::show_aur_review_dialog(
-                                            &dialog_parent,
-                                            &p_aur.name,
-                                            &p_aur.version,
-                                            &trust,
-                                            &scan_report,
-                                            &diff,
-                                            &missing_deps,
-                                            move |use_sandbox| {
-                                                s_aur.set_aur_sandbox_enabled(&p_name_for_cb, use_sandbox);
-                                                set_installing_look(&btn, &btn_status, &qu, &pbox);
-                                                let rx = s_aur.install(p_aur.id.clone());
-                                                tx_start(rx);
-                                            },
-                                        );
-                                    }
-                                    Err(e) => {
-                                        btn.set_sensitive(true);
-                                        tracing::error!("Failed to prepare AUR review: {e}");
-                                    }
+                        glib::spawn_future_local(async move {
+                            match s_aur.prepare_aur_scan(&p_aur.name).await {
+                                Ok((_commit, trust, scan_report, diff, missing_deps)) => {
+                                    btn.set_sensitive(true);
+                                    let p_name_for_cb = p_aur.name.clone();
+                                    let dialog_parent = btn.clone();
+                                    crate::dialogs::show_aur_review_dialog(
+                                        &dialog_parent,
+                                        crate::dialogs::aur_review_dialog::AurReviewContext {
+                                            pkg_name: &p_aur.name,
+                                            pkg_version: &p_aur.version,
+                                            trust: &trust,
+                                            scan_report: &scan_report,
+                                            diff_text: &diff,
+                                            missing_deps: &missing_deps,
+                                        },
+                                        move |use_sandbox| {
+                                            s_aur.set_aur_sandbox_enabled(
+                                                &p_name_for_cb,
+                                                use_sandbox,
+                                            );
+                                            set_installing_look(&btn, &btn_status, &qu, &pbox);
+                                            let rx = s_aur.install(p_aur.id.clone());
+                                            tx_start(rx);
+                                        },
+                                    );
                                 }
-                            });
-                        } else {
-                            set_installing_look(&btn_c, &btn_status_c, &qu_c, &pbox_c);
-                            let rx = store_c.install(pkg_c.id.clone());
-                            on_tx(rx);
-                        }
-                    }
-                    PackageState::Installed => {
+                                Err(e) => {
+                                    btn.set_sensitive(true);
+                                    tracing::error!("Failed to prepare AUR review: {e}");
+                                }
+                            }
+                        });
+                    } else {
                         set_installing_look(&btn_c, &btn_status_c, &qu_c, &pbox_c);
-                        let rx = store_c.remove(pkg_c.id.clone());
+                        let rx = store_c.install(pkg_c.id.clone());
                         on_tx(rx);
                     }
-                    PackageState::Processing => {}
                 }
+                PackageState::Installed => {
+                    set_installing_look(&btn_c, &btn_status_c, &qu_c, &pbox_c);
+                    let rx = store_c.remove(pkg_c.id.clone());
+                    on_tx(rx);
+                }
+                PackageState::Processing => {}
             });
         }
 
@@ -674,7 +689,8 @@ impl PackageRowWidgets {
         });
         *self.bound_tx.borrow_mut() = Some((tx.clone(), h));
         let frac = tx.property::<f32>("fraction");
-        self.btn_pct.set_text(&format!("{}%", (frac * 100.0) as u32));
+        self.btn_pct
+            .set_text(&format!("{}%", (frac * 100.0) as u32));
     }
 
     fn detach_tx(&self) {
@@ -690,11 +706,16 @@ impl PackageRowWidgets {
         let clean_name = self.pkg.id.clean_name();
 
         // Restore live transaction state when (re)binding a recycled row.
-        if let Some(tx) = self.monitor.tx_for_package(&pkg_key, &clean_name) {
-            if tx.current_phase() == TxPhase::Active {
-                set_installing_look(&self.action_btn, &self.btn_status, &self.quick_uninstall_btn, &self.cancel_box);
-                self.attach_tx(&tx);
-            }
+        if let Some(tx) = self.monitor.tx_for_package(&pkg_key, &clean_name)
+            && tx.current_phase() == TxPhase::Active
+        {
+            set_installing_look(
+                &self.action_btn,
+                &self.btn_status,
+                &self.quick_uninstall_btn,
+                &self.cancel_box,
+            );
+            self.attach_tx(&tx);
         }
 
         let started_h = self.monitor.connect_started({
@@ -811,15 +832,21 @@ pub fn create_package_row(
     pkg: &Package,
     store: &Store,
     monitor: &TxMonitor,
-    on_select: impl Fn(Package) + 'static + Clone,
-    on_transaction_start: impl Fn(Receiver<pastor_core::TransactionEvent>) + 'static + Clone,
+    on_select: Rc<dyn Fn(Package)>,
+    on_transaction_start: Rc<dyn Fn(Receiver<pastor_core::TransactionEvent>)>,
 ) -> gtk4::ListBoxRow {
     let row = gtk4::ListBoxRow::builder()
         .activatable(true)
         .valign(gtk4::Align::Start)
         .build();
 
-    let widgets = Rc::new(PackageRowWidgets::build(pkg, store, monitor, on_select, on_transaction_start));
+    let widgets = Rc::new(PackageRowWidgets::build(
+        pkg,
+        store,
+        monitor,
+        on_select,
+        on_transaction_start,
+    ));
     widgets.bind();
 
     row.set_child(Some(widgets.root()));

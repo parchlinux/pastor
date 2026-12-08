@@ -1,12 +1,12 @@
 use adw::prelude::*;
-use pastor_core::{PackageId, PackageSource, ParchRepoType, TransactionEvent};
+use pastor_core::{PackageId, PackageSource, ParchRepoType, TxEventReceiver};
 use pastor_store::Store;
 
 pub fn create_downgrade_view(
     store: Store,
     initial_package: Option<String>,
     _on_back: impl Fn() + 'static + Clone,
-    on_transaction_start: impl Fn(tokio::sync::mpsc::Receiver<TransactionEvent>) + 'static + Clone,
+    on_transaction_start: impl Fn(TxEventReceiver) + 'static + Clone,
 ) -> gtk4::Widget {
     let scrolled = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -76,7 +76,8 @@ pub fn create_downgrade_view(
 
     content_box.append(&downgrade_btn);
 
-    let selected_ver: std::rc::Rc<std::cell::RefCell<Option<String>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let selected_ver: std::rc::Rc<std::cell::RefCell<Option<String>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(None));
 
     let scan_cache = {
         let list_box = list_box.clone();
@@ -117,9 +118,15 @@ pub fn create_downgrade_view(
                             .trim_end_matches(".pkg.tar.xz");
                         // Strip prefix
                         let ver_arch = &without_ext[prefix.len()..];
-                        let ver = ver_arch.rsplit_once('-').map(|(v, _arch)| v).unwrap_or(ver_arch);
+                        let ver = ver_arch
+                            .rsplit_once('-')
+                            .map(|(v, _arch)| v)
+                            .unwrap_or(ver_arch);
 
-                        let size_mb = entry.metadata().map(|m| m.len() as f64 / (1024.0 * 1024.0)).unwrap_or(0.0);
+                        let size_mb = entry
+                            .metadata()
+                            .map(|m| m.len() as f64 / (1024.0 * 1024.0))
+                            .unwrap_or(0.0);
                         found_versions.push((ver.to_string(), fname, size_mb));
                     }
                 }
@@ -163,7 +170,11 @@ pub fn create_downgrade_view(
                         while let Some(c) = child {
                             if let Ok(act) = c.clone().downcast::<adw::ActionRow>() {
                                 let is_active = act.eq(current_row);
-                                act.set_css_classes(if is_active { &["selected-row"] } else { &[] });
+                                act.set_css_classes(if is_active {
+                                    &["selected-row"]
+                                } else {
+                                    &[]
+                                });
                             }
                             child = c.next_sibling();
                         }

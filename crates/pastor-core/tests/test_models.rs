@@ -1,6 +1,4 @@
-use pastor_core::{
-    PackageCategory, PackageId, PackageSource, ParchRepoType,
-};
+use pastor_core::{PackageCategory, PackageId, PackageSource, ParchRepoType};
 
 #[test]
 fn test_package_id_and_sources() {
@@ -10,14 +8,22 @@ fn test_package_id_and_sources() {
     assert!(!world_id.source.is_parch_void());
     assert_eq!(world_id.source.display_badge(), "Parch [world]");
 
-    let void_id = PackageId::new("linux-parch-void", PackageSource::Parch(ParchRepoType::Void));
+    let void_id = PackageId::new(
+        "linux-parch-void",
+        PackageSource::Parch(ParchRepoType::Void),
+    );
     assert!(void_id.source.is_parch_void());
     assert_eq!(void_id.source.display_badge(), "Parch [void]");
 
     let aur_id = PackageId::new("spotify", PackageSource::Aur);
     assert_eq!(aur_id.source.display_badge(), "AUR");
 
-    let flatpak_id = PackageId::new("com.discordapp.Discord", PackageSource::Flatpak { remote: "flathub".into() });
+    let flatpak_id = PackageId::new(
+        "com.discordapp.Discord",
+        PackageSource::Flatpak {
+            remote: "flathub".into(),
+        },
+    );
     assert_eq!(flatpak_id.source.display_badge(), "Flatpak");
 }
 
@@ -40,4 +46,3 @@ fn test_format_size() {
     assert_eq!(format_size(1500 * 1024 * 1024), "1.46 GB");
     assert_eq!(format_size(3 * 1024 * 1024 * 1024), "3.00 GB");
 }
-

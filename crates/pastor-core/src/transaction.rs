@@ -32,19 +32,30 @@ impl TransactionStep {
             Self::CreatingSnapshot(desc) => format!("Creating Snapper snapshot: {desc}"),
             Self::SyncingDatabase => "Synchronizing package databases...".to_string(),
             Self::CheckingDependencies => "Checking dependencies...".to_string(),
-            Self::Downloading { current_bytes, total_bytes, speed_bps } => {
+            Self::Downloading {
+                current_bytes,
+                total_bytes,
+                speed_bps,
+            } => {
                 if *total_bytes > 100 {
                     let curr_str = crate::package::format_size(*current_bytes);
                     let tot_str = crate::package::format_size(*total_bytes);
                     let kb_speed = *speed_bps as f64 / 1024.0;
-                    format!("Downloading ({} / {} at {:.0} KB/s)...", curr_str, tot_str, kb_speed)
+                    format!(
+                        "Downloading ({} / {} at {:.0} KB/s)...",
+                        curr_str, tot_str, kb_speed
+                    )
                 } else {
                     format!("Downloading ({}%)...", current_bytes)
                 }
             }
             Self::CheckingIntegrity => "Verifying package signatures & integrity...".to_string(),
             Self::CheckingConflicts => "Checking file conflicts...".to_string(),
-            Self::ApplyingChanges { package, index, total } => {
+            Self::ApplyingChanges {
+                package,
+                index,
+                total,
+            } => {
                 format!("Installing {package} ({index}/{total})...")
             }
             Self::RunningHooks(hook) => format!("Running hook: {hook}"),
@@ -62,3 +73,7 @@ pub struct TransactionEvent {
     pub progress_fraction: f32,
     pub log_message: String,
 }
+
+/// Channel type used to stream [`TransactionEvent`]s from a backend
+/// transaction to its consumer (UI, CLI, or tests).
+pub type TxEventReceiver = tokio::sync::mpsc::Receiver<TransactionEvent>;

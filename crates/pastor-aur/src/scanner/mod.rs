@@ -1,9 +1,9 @@
 pub mod rules;
 
-use std::path::Path;
 use pastor_core::error::PastorError;
 pub use rules::{RuleSeverity, SecurityRule, SECURITY_RULES};
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScanFinding {
@@ -49,11 +49,15 @@ impl ScanReport {
     }
 
     pub fn has_critical(&self) -> bool {
-        self.findings.iter().any(|f| f.severity == RuleSeverity::Critical)
+        self.findings
+            .iter()
+            .any(|f| f.severity == RuleSeverity::Critical)
     }
 
     pub fn has_high(&self) -> bool {
-        self.findings.iter().any(|f| f.severity >= RuleSeverity::High)
+        self.findings
+            .iter()
+            .any(|f| f.severity >= RuleSeverity::High)
     }
 
     pub fn risk_score(&self) -> u32 {
@@ -72,10 +76,26 @@ impl ScanReport {
         if self.is_clean() {
             "✅ Static security scan passed. No suspicious patterns detected.".to_string()
         } else {
-            let critical = self.findings.iter().filter(|f| f.severity == RuleSeverity::Critical).count();
-            let high = self.findings.iter().filter(|f| f.severity == RuleSeverity::High).count();
-            let medium = self.findings.iter().filter(|f| f.severity == RuleSeverity::Medium).count();
-            let low = self.findings.iter().filter(|f| f.severity == RuleSeverity::Low).count();
+            let critical = self
+                .findings
+                .iter()
+                .filter(|f| f.severity == RuleSeverity::Critical)
+                .count();
+            let high = self
+                .findings
+                .iter()
+                .filter(|f| f.severity == RuleSeverity::High)
+                .count();
+            let medium = self
+                .findings
+                .iter()
+                .filter(|f| f.severity == RuleSeverity::Medium)
+                .count();
+            let low = self
+                .findings
+                .iter()
+                .filter(|f| f.severity == RuleSeverity::Low)
+                .count();
 
             format!(
                 "⚠️ Found {} potential security warning(s): {} Critical, {} High, {} Medium, {} Low",
@@ -124,7 +144,10 @@ impl HeuristicScanner {
     }
 
     pub fn scan_file(path: &Path) -> Result<Vec<ScanFinding>, PastorError> {
-        let filename = path.file_name().and_then(|f| f.to_str()).unwrap_or("unknown");
+        let filename = path
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or("unknown");
         let content = std::fs::read_to_string(path).map_err(|e| PastorError::BackendError {
             backend: "aur".into(),
             message: format!("Failed to read file {}: {e}", path.display()),
@@ -209,7 +232,10 @@ impl HeuristicScanner {
     ) {
         let lower = trimmed.to_ascii_lowercase();
         if (lower.contains("base64 -d") || lower.contains("base64 --decode"))
-            && (lower.contains("| sh") || lower.contains("| bash") || lower.contains("| eval") || lower.contains("|sh"))
+            && (lower.contains("| sh")
+                || lower.contains("| bash")
+                || lower.contains("| eval")
+                || lower.contains("|sh"))
         {
             findings.push(ScanFinding::new(
                 file,
@@ -275,7 +301,10 @@ impl HeuristicScanner {
         for prefix in prefixes {
             if let Some(idx) = lower.find(prefix) {
                 let rest = &lower[idx + prefix.len()..];
-                let host_part = rest.split(&['/', ':', ' ', '"', '\''][..]).next().unwrap_or("");
+                let host_part = rest
+                    .split(&['/', ':', ' ', '"', '\''][..])
+                    .next()
+                    .unwrap_or("");
                 let segments: Vec<&str> = host_part.split('.').collect();
                 if segments.len() == 4 && segments.iter().all(|s| s.parse::<u8>().is_ok()) {
                     findings.push(ScanFinding::new(
@@ -329,9 +358,7 @@ impl HeuristicScanner {
         findings: &mut Vec<ScanFinding>,
     ) {
         let lower = trimmed.to_ascii_lowercase();
-        if (lower.contains("dd ") && lower.contains("of=/dev/"))
-            || lower.contains("mkfs.")
-        {
+        if (lower.contains("dd ") && lower.contains("of=/dev/")) || lower.contains("mkfs.") {
             findings.push(ScanFinding::new(
                 file,
                 line,
@@ -378,7 +405,8 @@ impl HeuristicScanner {
         findings: &mut Vec<ScanFinding>,
     ) {
         let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("source=") && lower.contains("http://") && !lower.contains("https://") {
+        if lower.starts_with("source=") && lower.contains("http://") && !lower.contains("https://")
+        {
             findings.push(ScanFinding::new(
                 file,
                 line,
@@ -401,7 +429,9 @@ impl HeuristicScanner {
         let lower = trimmed.to_ascii_lowercase();
         let is_nc_e = (lower.contains("nc ") || lower.contains("ncat ")) && lower.contains(" -e ");
         let is_bash_tcp = lower.contains("/dev/tcp/") || lower.contains("/dev/udp/");
-        let is_py_reverse = lower.contains("python") && lower.contains("socket") && (lower.contains("dup2") || lower.contains("spawn"));
+        let is_py_reverse = lower.contains("python")
+            && lower.contains("socket")
+            && (lower.contains("dup2") || lower.contains("spawn"));
 
         if is_nc_e || is_bash_tcp || is_py_reverse {
             findings.push(ScanFinding::new(
@@ -494,7 +524,10 @@ impl HeuristicScanner {
     ) {
         let lower = trimmed.to_ascii_lowercase();
         if (lower.contains("curl ") || lower.contains("wget "))
-            && (lower.contains("-x post") || lower.contains("--data") || lower.contains(" -d ") || lower.contains(" -f "))
+            && (lower.contains("-x post")
+                || lower.contains("--data")
+                || lower.contains(" -d ")
+                || lower.contains(" -f "))
             && (lower.contains("http://") || lower.contains("https://"))
         {
             findings.push(ScanFinding::new(
