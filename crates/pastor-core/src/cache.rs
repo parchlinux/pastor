@@ -49,14 +49,22 @@ pub fn read_cache_file(path: &Path) -> Option<Vec<u8>> {
     let mut buf = Vec::with_capacity(meta.len() as usize);
     std::fs::File::open(path).ok()?.read_to_end(&mut buf).ok()?;
 
+    // The file can be truncated concurrently after `metadata()`; only ever
+    // index into what we actually read.
+    if buf.len() < 24 {
+        return None;
+    }
+
     if buf[..8] != CACHE_MAGIC {
         return None;
     }
-    let payload_len = u64::from_le_bytes(buf[8..16].try_into().ok()?) as usize;
-    if buf.len() != 16 + payload_len + 8 {
+    let payload_len = u64::from_le_bytes(buf[8..16].try_into().ok()?);
+    // `checked_add` instead of `16 + payload_len + 8`: a corrupted length
+    // near `u64::MAX` must not overflow and panic in debug builds.
+    if payload_len.checked_add(24) != Some(buf.len() as u64) {
         return None;
     }
-    let (payload, checksum_bytes) = buf[16..].split_at(payload_len);
+    let (payload, checksum_bytes) = buf[16..].split_at(payload_len as usize);
     let checksum = u64::from_le_bytes(checksum_bytes.try_into().ok()?);
     if checksum != fnv1a(payload) {
         return None;
@@ -249,6 +257,15 @@ mod tests {
         // prefix must never be accepted as a container.
         let _ = std::fs::write(&path, bincode::serialize(&payload).unwrap());
         assert_eq!(read_cache_file(&path), None, "raw bincode must be rejected");
+
+        // A corrupted `payload_len` near `u64::MAX` must be rejected without
+        // overflowing the length arithmetic (which panics in debug builds).
+        let mut huge = Vec::new();
+        huge.extend_from_slice(&CACHE_MAGIC);
+        huge.extend_from_slice(&u64::MAX.to_le_bytes());
+        huge.extend_from_slice(b"0123456789abcdef");
+        let _ = std::fs::write(&path, &huge);
+        assert_eq!(read_cache_file(&path), None, "huge length must be rejected");
 
         let _ = std::fs::remove_dir_all(&temp);
     }
