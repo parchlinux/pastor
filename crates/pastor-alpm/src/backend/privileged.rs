@@ -16,6 +16,40 @@ pub fn get_user_syncdb_path(
         message: format!("Failed to create user syncdb directory {}: {e}", sync_dir.display()),
     })?;
 
+    // Clean stale private lock file and aborted 0-byte .part downloads left in our user cache.
+    let user_lock = cache_dir.join("db.lck");
+    if user_lock.exists() {
+        let _ = std::fs::remove_file(&user_lock);
+    }
+    if let Ok(entries) = std::fs::read_dir(&sync_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("part") {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+
+    // Seed/refresh user syncdb from the system syncdb whenever the system copy is newer.
+    let system_sync = std::path::Path::new(&pacman.db_path).join("sync");
+    if let Ok(entries) = std::fs::read_dir(&system_sync) {
+        for entry in entries.flatten() {
+            let src = entry.path();
+            if src.extension().and_then(|e| e.to_str()) != Some("db") {
+                continue;
+            }
+            let dst = sync_dir.join(entry.file_name());
+            let should_copy = match (src.metadata().and_then(|m| m.modified()), dst.metadata().and_then(|m| m.modified())) {
+                (Ok(src_t), Ok(dst_t)) => src_t > dst_t,
+                (Ok(_), Err(_)) => true,
+                _ => false,
+            };
+            if should_copy {
+                let _ = std::fs::copy(&src, &dst);
+            }
+        }
+    }
+
     let local_symlink = cache_dir.join("local");
     if !local_symlink.exists() {
         let system_local = std::path::Path::new(&pacman.db_path).join("local");

@@ -435,7 +435,9 @@ pub fn updates(pacman: &pacmanconf::Config) -> Result<Vec<PackageUpdate>, Pastor
                         }
                     }
                     let _ = user_alpm.trans_release();
-                    return Ok(user_updates);
+                    if !user_updates.is_empty() {
+                        return Ok(user_updates);
+                    }
                 }
                 let _ = user_alpm.trans_release();
             }
