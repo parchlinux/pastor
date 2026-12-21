@@ -206,6 +206,47 @@ button.dependency-tag:hover {
     opacity: 1.0;
 }
 
+/* Apple App Store inspired clean details page */
+.store-app-icon {
+    border-radius: 22px;
+    padding: 4px;
+    background-color: alpha(@window_fg_color, 0.04);
+}
+
+.store-detail-title {
+    font-size: 1.85rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.store-detail-subtitle {
+    font-size: 1.0rem;
+    line-height: 1.35;
+}
+
+.store-stat-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    opacity: 0.6;
+}
+
+.store-stat-value {
+    font-size: 0.96rem;
+    font-weight: 600;
+}
+
+.store-preview-frame {
+    border-radius: 14px;
+    background-color: alpha(@window_fg_color, 0.03);
+    padding: 12px;
+}
+
+.store-about-body {
+    font-size: 0.96rem;
+    line-height: 1.5;
+}
+
 .pastor-narrow .details-primary-action-btn {
     min-height: 44px;
     padding: 8px 20px;
