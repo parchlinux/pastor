@@ -77,7 +77,13 @@ pub fn create_updates_view(
 
     content_box.append(&error_banner);
     content_box.append(&dynamic_box);
-    scrolled.set_child(Some(&content_box));
+    let clamp = adw::Clamp::builder()
+        .maximum_size(960)
+        .tightening_threshold(720)
+        .vexpand(true)
+        .build();
+    clamp.set_child(Some(&content_box));
+    scrolled.set_child(Some(&clamp));
 
     let load_updates = {
         let store = store.clone();

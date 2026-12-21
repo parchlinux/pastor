@@ -91,6 +91,13 @@ impl AlpmBackend {
         search::get_installed_pkg_version(&self.pacman_config, name)
     }
 
+    pub fn get_installed_pkg_versions_batch(
+        &self,
+        names: &[String],
+    ) -> std::collections::HashMap<String, String> {
+        search::get_installed_pkg_versions_batch(&self.pacman_config, names)
+    }
+
     pub fn get_foreign_packages(&self) -> Vec<(String, String)> {
         search::get_foreign_packages(&self.pacman_config)
     }
@@ -227,6 +234,25 @@ impl AlpmBackend {
         .map_err(|e| PastorError::BackendError {
             backend: "alpm".into(),
             message: format!("Remove package task error: {e}"),
+        })?
+    }
+
+    pub async fn run_driver_job(
+        &self,
+        job: pastor_drivers::DriverJob,
+        progress_tx: Sender<TransactionEvent>,
+    ) -> Result<(), PastorError> {
+        let payload = serde_json::to_string(&job).map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Failed to serialize driver job: {e}"),
+        })?;
+        tokio::task::spawn_blocking(move || {
+            privileged::run_privileged("driver-job", &[&payload], progress_tx)
+        })
+        .await
+        .map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Driver job task error: {e}"),
         })?
     }
 

@@ -51,10 +51,6 @@ impl AurBackend {
         self.state_store.clone()
     }
 
-    pub fn set_sandbox_for_package(&self, _pkg_name: &str, _enabled: bool) {
-        // Bubblewrap sandbox is intentionally disabled per user configuration
-    }
-
     /// Perform pre-build security analysis and git synchronization. Also returns
     /// the missing official-repo dependencies that the install pipeline would
     /// install with elevated privileges, so the UI can show them for approval.
@@ -62,31 +58,40 @@ impl AurBackend {
         &self,
         package_name: &str,
     ) -> Result<(String, TrustReport, ScanReport, String, Vec<String>), PastorError> {
-        let repo = AurGitRepo::for_package(package_name);
-        let current_commit = repo.sync()?;
-
-        let rpc_info = self.client.info(package_name).await?;
-        let maintainer = rpc_info.as_ref().and_then(|r| r.maintainer.as_deref());
-
+        let pkg_owned = package_name.to_string();
         let store = self.state_store.read().clone();
-        let trust = TrustReport::assess(package_name, maintainer, &store);
+        let alpm = self.alpm.clone();
+        let rpc_info = self.client.info(package_name).await?;
+        let maintainer_owned = rpc_info.and_then(|r| r.maintainer);
 
-        let pkgbuild_path = repo.repo_dir.join("PKGBUILD");
-        let mut findings = HeuristicScanner::scan_file(&pkgbuild_path)?;
-        for inst_file in repo.find_install_files() {
-            findings.extend(HeuristicScanner::scan_file(&inst_file)?);
-        }
+        tokio::task::spawn_blocking(move || {
+            let repo = AurGitRepo::for_package(&pkg_owned);
+            let current_commit = repo.sync()?;
 
-        let base_commit = store
-            .get_record(package_name)
-            .map(|r| r.last_installed_commit.as_str());
-        let diff = repo.get_diff(base_commit)?;
+            let trust = TrustReport::assess(&pkg_owned, maintainer_owned.as_deref(), &store);
 
-        let all_deps = extract_dependencies(&repo.repo_dir);
-        let (missing_sync, _missing_other) = self.alpm.find_missing_sync_dependencies(&all_deps);
+            let pkgbuild_path = repo.repo_dir.join("PKGBUILD");
+            let mut findings = HeuristicScanner::scan_file(&pkgbuild_path)?;
+            for inst_file in repo.find_install_files() {
+                findings.extend(HeuristicScanner::scan_file(&inst_file)?);
+            }
 
-        let scan_report = ScanReport { findings };
-        Ok((current_commit, trust, scan_report, diff, missing_sync))
+            let base_commit = store
+                .get_record(&pkg_owned)
+                .map(|r| r.last_installed_commit.as_str());
+            let diff = repo.get_diff(base_commit)?;
+
+            let all_deps = extract_dependencies(&repo.repo_dir);
+            let (missing_sync, _missing_other) = alpm.find_missing_sync_dependencies(&all_deps);
+
+            let scan_report = ScanReport { findings };
+            Ok((current_commit, trust, scan_report, diff, missing_sync))
+        })
+        .await
+        .map_err(|e| PastorError::BackendError {
+            backend: "aur".into(),
+            message: format!("AUR prepare_and_scan task error: {e}"),
+        })?
     }
 }
 
@@ -101,13 +106,28 @@ impl PackageBackend for AurBackend {
     }
 
     async fn search(&self, query: &str) -> Result<Vec<Package>, PastorError> {
-        let rpc_results = self.client.search(query).await?;
-        let mut packages = Vec::new();
+        let mut rpc_results = self.client.search(query).await?;
+        rpc_results.truncate(50);
 
-        for rpc in rpc_results {
-            let installed_ver = self.alpm.get_installed_pkg_version(&rpc.name);
-            packages.push(rpc_pkg_to_package(rpc, installed_ver));
+        if rpc_results.is_empty() {
+            return Ok(vec![]);
         }
+
+        let names: Vec<String> = rpc_results.iter().map(|r| r.name.clone()).collect();
+        let alpm = self.alpm.clone();
+        let installed_versions = tokio::task::spawn_blocking(move || {
+            alpm.get_installed_pkg_versions_batch(&names)
+        })
+        .await
+        .unwrap_or_default();
+
+        let packages = rpc_results
+            .into_iter()
+            .map(|rpc| {
+                let installed_ver = installed_versions.get(&rpc.name).cloned();
+                rpc_pkg_to_package(rpc, installed_ver)
+            })
+            .collect();
 
         Ok(packages)
     }
@@ -138,11 +158,21 @@ impl PackageBackend for AurBackend {
         }
 
         let rpc_pkgs = self.client.multi_info(&names).await?;
-        let mut pkgs = Vec::with_capacity(rpc_pkgs.len());
-        for rpc in rpc_pkgs {
-            let installed_ver = self.alpm.get_installed_pkg_version(&rpc.name);
-            pkgs.push(rpc_pkg_to_package(rpc, installed_ver));
-        }
+        let rpc_names: Vec<String> = rpc_pkgs.iter().map(|r| r.name.clone()).collect();
+        let alpm = self.alpm.clone();
+        let installed_versions = tokio::task::spawn_blocking(move || {
+            alpm.get_installed_pkg_versions_batch(&rpc_names)
+        })
+        .await
+        .unwrap_or_default();
+
+        let pkgs = rpc_pkgs
+            .into_iter()
+            .map(|rpc| {
+                let installed_ver = installed_versions.get(&rpc.name).cloned();
+                rpc_pkg_to_package(rpc, installed_ver)
+            })
+            .collect();
         Ok(pkgs)
     }
 
@@ -406,7 +436,13 @@ impl AurBackend {
                 .await;
 
             let repo = AurGitRepo::for_package(&pkg_name);
-            let current_commit = repo.sync()?;
+            let repo_for_sync = AurGitRepo::for_package(&pkg_name);
+            let current_commit = tokio::task::spawn_blocking(move || repo_for_sync.sync())
+                .await
+                .map_err(|e| PastorError::BackendError {
+                    backend: "aur".into(),
+                    message: format!("AUR git sync task error: {e}"),
+                })??;
 
             if cancelled(&pkg_name) {
                 self.cancellations.write().remove(&pkg_name);
@@ -457,8 +493,17 @@ impl AurBackend {
             }
 
             // 2b. Extract dependencies and install missing ones using ALPM worker
-            let all_deps = extract_dependencies(&repo.repo_dir);
-            let (missing_sync, missing_other) = self.alpm.find_missing_sync_dependencies(&all_deps);
+            let repo_dir_deps = repo.repo_dir.clone();
+            let alpm_for_deps = self.alpm.clone();
+            let (missing_sync, missing_other) = tokio::task::spawn_blocking(move || {
+                let all_deps = extract_dependencies(&repo_dir_deps);
+                alpm_for_deps.find_missing_sync_dependencies(&all_deps)
+            })
+            .await
+            .map_err(|e| PastorError::BackendError {
+                backend: "aur".into(),
+                message: format!("AUR dependency extraction task error: {e}"),
+            })?;
 
             if cancelled(&pkg_name) {
                 self.cancellations.write().remove(&pkg_name);

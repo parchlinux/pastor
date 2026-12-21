@@ -1,0 +1,23 @@
+post_install() {
+    update-desktop-database -q /usr/share/applications 2>/dev/null || true
+    update-mime-database /usr/share/mime 2>/dev/null || true
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+    echo "==> Pastor (Parch Store) installed."
+    echo "==> Log out and back in to start the background update tray (pastor --hidden)."
+}
+
+post_upgrade() {
+    update-desktop-database -q /usr/share/applications 2>/dev/null || true
+    update-mime-database /usr/share/mime 2>/dev/null || true
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+    echo "==> Pastor (Parch Store) upgraded to ${1%%-*}."
+    echo "==> Restart Pastor if it is currently running in the background tray."
+    echo "==> Cache note: the ALPM catalog cache moved to alpm_catalog_v6.bin and will rebuild automatically."
+    echo "==> Rootless update checks now default to every 3 days and can be changed in Settings."
+}
+
+post_remove() {
+    update-desktop-database -q /usr/share/applications 2>/dev/null || true
+    update-mime-database /usr/share/mime 2>/dev/null || true
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+}

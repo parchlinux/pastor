@@ -248,8 +248,8 @@ pub fn create_settings_page(
             "Frequency of automatic repository synchronization",
         ))
         .model(&gtk4::StringList::new(&[
-            pastor_core::tr("Daily (Recommended)"),
-            pastor_core::tr("Every 6 Hours"),
+            pastor_core::tr("Every 3 Days (Recommended)"),
+            pastor_core::tr("Daily"),
             pastor_core::tr("Weekly"),
             pastor_core::tr("Manual Only"),
         ]))

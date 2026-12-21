@@ -4,12 +4,14 @@ pub mod circular_progress;
 pub mod deb_view;
 pub mod doctor_view;
 pub mod downgrade_view;
+pub mod drivers;
 pub mod explore_view;
 pub mod package_details_view;
 pub mod package_list_view;
 pub mod package_row;
 pub mod settings_view;
 pub mod snapshots_view;
+pub mod system_tools_view;
 pub mod transaction_bar;
 pub mod updates_view;
 

@@ -52,7 +52,7 @@ pub fn search(
 
     let q_norm: String = q.chars().filter(|c| c.is_alphanumeric()).collect();
 
-    let score_and_build = |pkg: &alpm::Package| -> (i32, Package) {
+    let score_pkg = |pkg: &alpm::Package| -> i32 {
         let name = pkg.name();
         let name_lower = name.to_lowercase();
         let meta = catalog.get(name);
@@ -70,10 +70,6 @@ pub fn search(
             .map(|m| m.summary.to_lowercase())
             .unwrap_or_default();
         let desc_lower = pkg.desc().unwrap_or_default().to_lowercase();
-        let keywords: Vec<String> = meta
-            .as_ref()
-            .map(|m| m.keywords.iter().map(|k| k.to_lowercase()).collect())
-            .unwrap_or_default();
 
         let mut score = 0;
 
@@ -121,7 +117,10 @@ pub fn search(
                 score += 150;
                 token_matched = true;
             }
-            if keywords.iter().any(|k| k.contains(t)) {
+            if meta
+                .as_ref()
+                .is_some_and(|m| m.keywords.iter().any(|k| k.to_lowercase().contains(t)))
+            {
                 score += 160;
                 token_matched = true;
             }
@@ -147,21 +146,24 @@ pub fn search(
             }
         }
 
-        let is_installed = localdb.pkg(name).is_ok();
-        if is_installed {
+        if localdb.pkg(name).is_ok() {
             score += 50;
         }
 
-        let installed_pkg = localdb.pkg(name).ok();
-        let p = build_package(&alpm, pkg, installed_pkg, catalog);
-        (score, p)
+        score
     };
+
+    // Score lightweight candidates first; only construct full Package structs for the top 100.
+    let mut scored_candidates: Vec<(i32, &alpm::Package)> = Vec::new();
 
     for db in alpm.syncdbs() {
         if let Ok(pkgs) = db.search(tokens.iter()) {
             for pkg in pkgs {
                 if seen_names.insert(pkg.name().to_string()) {
-                    matched_pkgs.push(score_and_build(pkg));
+                    let s = score_pkg(pkg);
+                    if s > 0 {
+                        scored_candidates.push((s, pkg));
+                    }
                 }
             }
         }
@@ -171,11 +173,14 @@ pub fn search(
         for db in alpm.syncdbs() {
             if let Ok(pkgs) = db.search([tokens[0]].iter()) {
                 for pkg in pkgs {
-                    if matched_pkgs.len() >= 200 {
+                    if scored_candidates.len() >= 250 {
                         break;
                     }
                     if seen_names.insert(pkg.name().to_string()) {
-                        matched_pkgs.push(score_and_build(pkg));
+                        let s = score_pkg(pkg);
+                        if s > 0 {
+                            scored_candidates.push((s, pkg));
+                        }
                     }
                 }
             }
@@ -190,19 +195,32 @@ pub fn search(
         if (name_match || id_match || kw_match) && !seen_names.contains(pkgname.as_str()) {
             if let Ok(pkg) = alpm.syncdbs().pkg(pkgname.as_str()) {
                 seen_names.insert(pkg.name().to_string());
-                matched_pkgs.push(score_and_build(pkg));
+                let s = score_pkg(pkg);
+                if s > 0 {
+                    scored_candidates.push((s, pkg));
+                }
             } else if let Ok(pkg) = localdb.pkg(pkgname.as_str()) {
                 seen_names.insert(pkg.name().to_string());
-                matched_pkgs.push(score_and_build(pkg));
+                let s = score_pkg(pkg);
+                if s > 0 {
+                    scored_candidates.push((s, pkg));
+                }
             }
         }
     }
 
-    matched_pkgs.retain(|(s, _)| *s > 0);
-    matched_pkgs.sort_by_key(|a| std::cmp::Reverse(a.0));
-    matched_pkgs.truncate(100);
+    scored_candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
+    scored_candidates.truncate(100);
 
-    Ok(matched_pkgs.into_iter().map(|(_, p)| p).collect())
+    let result = scored_candidates
+        .into_iter()
+        .map(|(_, pkg)| {
+            let installed_pkg = localdb.pkg(pkg.name()).ok();
+            build_package(&alpm, pkg, installed_pkg, catalog)
+        })
+        .collect();
+
+    Ok(result)
 }
 
 pub fn get_by_category(
@@ -383,41 +401,47 @@ pub fn installed(
 
 pub fn updates(pacman: &pacmanconf::Config) -> Result<Vec<PackageUpdate>, PastorError> {
     // Attempt rootless refresh using user-writable syncdb (pamac / checkupdates model)
-    if let Ok(mut user_alpm) = crate::backend::privileged::create_user_alpm(pacman) {
-        let _ = user_alpm.syncdbs_mut().update(false);
+    match crate::backend::privileged::create_user_alpm(pacman) {
+        Ok(mut user_alpm) => {
+            if let Err(e) = user_alpm.syncdbs_mut().update(false) {
+                tracing::warn!("Rootless ALPM syncdb update failed: {e}");
+            }
 
-        let flags = TransFlag::NO_LOCK;
-        if user_alpm.trans_init(flags).is_ok() {
-            let mut user_updates = Vec::new();
-            if user_alpm.sync_sysupgrade(false).is_ok() {
-                {
-                    let localdb = user_alpm.localdb();
-                    for pkg in user_alpm.trans_add() {
-                        if let Ok(local_pkg) = localdb.pkg(pkg.name()) {
-                            let source = determine_source(&user_alpm, pkg);
-                            let dl_size = if pkg.download_size() > 0 {
-                                Some(pkg.download_size() as u64)
-                            } else {
-                                None
-                            };
+            let flags = TransFlag::NO_LOCK;
+            if user_alpm.trans_init(flags).is_ok() {
+                let mut user_updates = Vec::new();
+                if let Err(e) = user_alpm.sync_sysupgrade(false) {
+                    tracing::warn!("Rootless ALPM sync_sysupgrade failed: {e}");
+                } else {
+                    {
+                        let localdb = user_alpm.localdb();
+                        for pkg in user_alpm.trans_add() {
+                            if let Ok(local_pkg) = localdb.pkg(pkg.name()) {
+                                let source = determine_source(&user_alpm, pkg);
+                                let dl_size = if pkg.download_size() > 0 {
+                                    Some(pkg.download_size() as u64)
+                                } else {
+                                    None
+                                };
 
-                            user_updates.push(PackageUpdate {
-                                id: PackageId::new(pkg.name(), source),
-                                current_version: local_pkg.version().to_string(),
-                                new_version: pkg.version().to_string(),
-                                download_size: dl_size,
-                                changelog: None,
-                            });
+                                user_updates.push(PackageUpdate {
+                                    id: PackageId::new(pkg.name(), source),
+                                    current_version: local_pkg.version().to_string(),
+                                    new_version: pkg.version().to_string(),
+                                    download_size: dl_size,
+                                    changelog: None,
+                                });
+                            }
                         }
                     }
-                }
-                let _ = user_alpm.trans_release();
-                if !user_updates.is_empty() {
+                    let _ = user_alpm.trans_release();
                     return Ok(user_updates);
                 }
-            } else {
                 let _ = user_alpm.trans_release();
             }
+        }
+        Err(e) => {
+            tracing::warn!("Failed to initialize rootless ALPM handle for updates: {e}");
         }
     }
 
@@ -495,6 +519,25 @@ pub fn get_installed_pkg_version(pacman: &pacmanconf::Config, name: &str) -> Opt
     } else {
         None
     }
+}
+
+pub fn get_installed_pkg_versions_batch(
+    pacman: &pacmanconf::Config,
+    names: &[String],
+) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    if names.is_empty() {
+        return map;
+    }
+    if let Ok(alpm) = create_alpm(pacman) {
+        let localdb = alpm.localdb();
+        for name in names {
+            if let Ok(pkg) = localdb.pkg(name.as_str()) {
+                map.insert(name.clone(), pkg.version().to_string());
+            }
+        }
+    }
+    map
 }
 
 pub fn get_foreign_packages(pacman: &pacmanconf::Config) -> Vec<(String, String)> {

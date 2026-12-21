@@ -8,7 +8,7 @@ use std::{
 use flate2::read::GzDecoder;
 use pastor_core::{
     LocaleMatcher, LocalizedDescription, LocalizedField, PackageCategory, PackageIcon,
-    cleanup_stale_caches, pastor_cache_dir, read_cache_file, write_cache_file,
+    pastor_cache_dir, read_cache_file, write_cache_file,
 };
 use quick_xml::{events::Event, reader::Reader};
 use serde::{Deserialize, Serialize};
@@ -35,10 +35,10 @@ pub struct AlpmAppMetadata {
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct AlpmCatalog {
-    /// Maps pkgname -> App metadata
+    /// Maps pkgname -> App metadata (single canonical copy per package)
     pub by_pkgname: HashMap<String, AlpmAppMetadata>,
-    /// Maps desktop id (e.g. gimp.desktop) -> App metadata
-    pub by_id: HashMap<String, AlpmAppMetadata>,
+    /// Maps desktop/appstream id aliases -> canonical key in `by_pkgname`
+    pub by_id: HashMap<String, String>,
     pub icons_base: Option<PathBuf>,
 }
 
@@ -49,7 +49,7 @@ struct AlpmCacheFile {
 }
 
 fn compute_swcatalog_signature() -> u64 {
-    let mut sig: u64 = 0x53574b5744_u64.wrapping_add(5); // SWKWD v5 cache salt
+    let mut sig: u64 = 0x53574b5744_u64.wrapping_add(6); // SWKWD v6 cache salt
     let matcher = LocaleMatcher::from_env();
     for byte in matcher.primary_locale().bytes() {
         sig = sig.wrapping_mul(31).wrapping_add(byte as u64);
@@ -83,13 +83,11 @@ fn compute_swcatalog_signature() -> u64 {
 fn get_catalog_cache_file() -> PathBuf {
     let dir = pastor_cache_dir();
     let _ = std::fs::create_dir_all(&dir);
-    dir.join("alpm_catalog_v5.bin")
+    dir.join("alpm_catalog_v6.bin")
 }
 
 impl AlpmCatalog {
     pub fn load_from_cache() -> Option<Self> {
-        cleanup_stale_caches();
-
         let path = get_catalog_cache_file();
         if !path.is_file() {
             return None;
@@ -192,31 +190,34 @@ impl AlpmCatalog {
     }
 
     pub fn get(&self, name: &str) -> Option<AlpmAppMetadata> {
-        let mut meta = self
-            .by_pkgname
-            .get(name)
-            .or_else(|| self.by_id.get(name))
+        let resolve = |key: &str| -> Option<&AlpmAppMetadata> {
+            self.by_pkgname
+                .get(key)
+                .or_else(|| self.by_id.get(key).and_then(|pk| self.by_pkgname.get(pk)))
+        };
+
+        let mut meta = resolve(name)
             .or_else(|| {
                 let clean = name.strip_suffix(".desktop").unwrap_or(name);
-                self.by_pkgname.get(clean).or_else(|| self.by_id.get(clean))
+                resolve(clean)
             })
             .or_else(|| {
                 let lower = name.to_lowercase();
-                self.by_pkgname
-                    .get(&lower)
-                    .or_else(|| self.by_id.get(&lower))
-                    .or_else(|| {
-                        let clean = lower.strip_suffix(".desktop").unwrap_or(&lower);
-                        self.by_pkgname.get(clean).or_else(|| self.by_id.get(clean))
-                    })
+                resolve(&lower).or_else(|| {
+                    let clean = lower.strip_suffix(".desktop").unwrap_or(&lower);
+                    resolve(clean)
+                })
             })
             .cloned()?;
 
-        if let Some(ref cached_file) = meta.icon_cached_file
-            && let Some(ref base) = self.icons_base
-            && let Some(local_path) = resolve_cached_icon(base, cached_file)
-        {
-            meta.icon = Some(PackageIcon::LocalPath(local_path));
+        if let Some(ref cached_file) = meta.icon_cached_file {
+            let base = self
+                .icons_base
+                .as_deref()
+                .unwrap_or_else(|| Path::new("/usr/share/swcatalog/icons"));
+            if let Some(local_path) = resolve_cached_icon(base, cached_file) {
+                meta.icon = Some(PackageIcon::LocalPath(local_path));
+            }
         }
         if meta.icon.is_none()
             && let Some(ref theme_name) = meta.icon_theme_name
@@ -441,49 +442,50 @@ impl AlpmCatalog {
             }
         }
 
-        if !comp.pkgname.is_empty() {
-            self.by_pkgname.insert(comp.pkgname.clone(), comp.clone());
-            self.by_pkgname
-                .insert(comp.pkgname.to_lowercase(), comp.clone());
+        let canonical_key = if !comp.pkgname.is_empty() {
+            comp.pkgname.clone()
+        } else if !comp.id.is_empty() {
+            comp.id
+                .strip_suffix(".desktop")
+                .unwrap_or(&comp.id)
+                .to_lowercase()
+        } else {
+            return;
+        };
+
+        let lower_key = canonical_key.to_lowercase();
+        if !self.by_pkgname.contains_key(&canonical_key) {
+            self.by_pkgname.insert(canonical_key.clone(), comp.clone());
         }
+        if lower_key != canonical_key {
+            self.by_id
+                .entry(lower_key)
+                .or_insert_with(|| canonical_key.clone());
+        }
+
+        let insert_alias = |by_id: &mut HashMap<String, String>, raw: &str| {
+            let clean = raw.strip_suffix(".desktop").unwrap_or(raw);
+            for alias in [raw.to_string(), raw.to_lowercase(), clean.to_string(), clean.to_lowercase()] {
+                if !alias.is_empty() && alias != canonical_key {
+                    by_id.entry(alias).or_insert_with(|| canonical_key.clone());
+                }
+            }
+            if let Some(last) = clean.rsplit('.').next() {
+                let last_l = last.to_lowercase();
+                if !last_l.is_empty() && last_l != canonical_key {
+                    by_id.entry(last_l).or_insert_with(|| canonical_key.clone());
+                }
+            }
+        };
 
         if !comp.id.is_empty() {
-            self.by_id.insert(comp.id.clone(), comp.clone());
-            self.by_id.insert(comp.id.to_lowercase(), comp.clone());
-            let clean = comp.id.strip_suffix(".desktop").unwrap_or(&comp.id);
-            self.by_id.insert(clean.to_string(), comp.clone());
-            self.by_id.insert(clean.to_lowercase(), comp.clone());
-            if let Some(last) = clean.rsplit('.').next() {
-                self.by_pkgname
-                    .entry(last.to_lowercase())
-                    .or_insert_with(|| comp.clone());
-            }
+            insert_alias(&mut self.by_id, &comp.id);
         }
-
         for launch in &comp.launchables {
-            self.by_id.insert(launch.clone(), comp.clone());
-            self.by_id.insert(launch.to_lowercase(), comp.clone());
-            let clean = launch.strip_suffix(".desktop").unwrap_or(launch);
-            self.by_id.insert(clean.to_string(), comp.clone());
-            self.by_id.insert(clean.to_lowercase(), comp.clone());
-            if let Some(last) = clean.rsplit('.').next() {
-                self.by_pkgname
-                    .entry(last.to_lowercase())
-                    .or_insert_with(|| comp.clone());
-            }
+            insert_alias(&mut self.by_id, launch);
         }
-
         for prov in &comp.provides_ids {
-            self.by_id.insert(prov.clone(), comp.clone());
-            self.by_id.insert(prov.to_lowercase(), comp.clone());
-            let clean = prov.strip_suffix(".desktop").unwrap_or(prov);
-            self.by_id.insert(clean.to_string(), comp.clone());
-            self.by_id.insert(clean.to_lowercase(), comp.clone());
-            if let Some(last) = clean.rsplit('.').next() {
-                self.by_pkgname
-                    .entry(last.to_lowercase())
-                    .or_insert_with(|| comp.clone());
-            }
+            insert_alias(&mut self.by_id, prov);
         }
     }
 
@@ -608,16 +610,17 @@ impl AlpmCatalog {
                 keywords: vec![],
             };
 
-            self.by_pkgname
-                .entry(file_stem.to_string())
-                .or_insert_with(|| meta.clone());
-            self.by_pkgname
-                .entry(file_stem.to_lowercase())
-                .or_insert_with(|| meta.clone());
+            let canonical = file_stem.to_string();
+            let lower = file_stem.to_lowercase();
+            self.by_pkgname.entry(canonical.clone()).or_insert(meta);
+            if lower != canonical {
+                self.by_id
+                    .entry(lower)
+                    .or_insert_with(|| canonical.clone());
+            }
             self.by_id
                 .entry(format!("{}.desktop", file_stem))
-                .or_insert_with(|| meta.clone());
-            self.by_id.entry(file_stem.to_string()).or_insert(meta);
+                .or_insert(canonical);
         }
     }
 }
@@ -690,17 +693,41 @@ pub fn convert_jxl_to_png(
             rgba.extend_from_slice(&[r, g, b, a]);
         }
     }
+    let tmp_path = png_path.with_extension("png.tmp");
     image::save_buffer(
-        png_path,
+        &tmp_path,
         &rgba,
         width as u32,
         height as u32,
         image::ExtendedColorType::Rgba8,
     )?;
+    std::fs::rename(&tmp_path, png_path)?;
     Ok(())
 }
 
 fn resolve_cached_icon(base: &Path, icon_file: &str) -> Option<String> {
+    let cache_dir = get_cache_icon_dir();
+    let stem = icon_file
+        .strip_suffix(".jxl")
+        .or_else(|| icon_file.strip_suffix(".png"))
+        .or_else(|| icon_file.strip_suffix(".svg"))
+        .unwrap_or(icon_file);
+
+    // 1. Fast path: already converted PNG in ~/.cache/pastor/icons/
+    let cached_png = cache_dir.join(format!("{stem}.png"));
+    if cached_png.is_file() {
+        if let Ok(meta) = cached_png.metadata()
+            && meta.len() > 0
+        {
+            return Some(cached_png.to_string_lossy().to_string());
+        }
+        let _ = std::fs::remove_file(&cached_png);
+    }
+
+    if !base.is_dir() {
+        return None;
+    }
+
     let mut repo_dirs: Vec<PathBuf> = vec![
         base.join("archlinux-arch-extra"),
         base.join("archlinux-arch-multilib"),
@@ -717,29 +744,29 @@ fn resolve_cached_icon(base: &Path, icon_file: &str) -> Option<String> {
         }
     }
 
+    // 2. Try exact filename first, then alternate extensions (.png, .svg, .jxl) for compatibility
+    let mut filenames: Vec<String> = vec![icon_file.to_string()];
+    for ext in ["png", "svg", "jxl"] {
+        let alt = format!("{stem}.{ext}");
+        if !filenames.iter().any(|f| f == &alt) {
+            filenames.push(alt);
+        }
+    }
+
     for repo_dir in &repo_dirs {
         for size in &["128x128", "64x64", "48x48"] {
-            let candidate = repo_dir.join(size).join(icon_file);
-            if candidate.is_file() {
-                if icon_file.ends_with(".png") || icon_file.ends_with(".svg") {
+            for fname in &filenames {
+                let candidate = repo_dir.join(size).join(fname);
+                if !candidate.is_file() {
+                    continue;
+                }
+                if fname.ends_with(".png") || fname.ends_with(".svg") {
                     return Some(candidate.to_string_lossy().to_string());
                 }
-                if icon_file.ends_with(".jxl") {
-                    let cache_dir = get_cache_icon_dir();
-                    let stem = icon_file.strip_suffix(".jxl").unwrap_or(icon_file);
-                    let png_candidate = cache_dir.join(format!("{stem}.png"));
-                    if png_candidate.is_file() {
-                        if let Ok(meta) = png_candidate.metadata()
-                            && meta.len() > 0
-                        {
-                            return Some(png_candidate.to_string_lossy().to_string());
-                        }
-                        // Remove 0-byte or corrupt icon file that is in the way
-                        let _ = std::fs::remove_file(&png_candidate);
-                    }
-                    if convert_jxl_to_png(&candidate, &png_candidate).is_ok() {
-                        return Some(png_candidate.to_string_lossy().to_string());
-                    }
+                if fname.ends_with(".jxl")
+                    && convert_jxl_to_png(&candidate, &cached_png).is_ok()
+                {
+                    return Some(cached_png.to_string_lossy().to_string());
                 }
             }
         }

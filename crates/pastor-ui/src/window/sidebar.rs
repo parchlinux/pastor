@@ -96,24 +96,17 @@ pub fn build_sidebar() -> SidebarComponents {
     nav_group.add(&nav_list);
     sidebar_box.append(&nav_group);
 
-    // System Group
+    // System Group: single clean entry point leading to the System Tools hub
     let system_group = adw::PreferencesGroup::builder().title(tr("System")).build();
     let system_list = gtk4::ListBox::builder()
         .selection_mode(gtk4::SelectionMode::Single)
         .css_classes(["navigation-sidebar"])
         .build();
 
-    let doctor_row = create_nav_row(tr("Parch Doctor"), &crate::icons::doctor_icon());
-    let snapshots_row = create_nav_row(tr("Snapshots"), &crate::icons::snapshot_icon());
-    let deb_row = create_nav_row(tr("Deb Installer"), &crate::icons::deb_icon());
-    let appimage_row = create_nav_row(tr("AppImages"), &crate::icons::appimage_icon());
-    let bulk_row = create_nav_row(tr("Bulk Install"), &crate::icons::bulk_icon());
-
-    system_list.append(&doctor_row);
-    system_list.append(&snapshots_row);
-    system_list.append(&deb_row);
-    system_list.append(&appimage_row);
-    system_list.append(&bulk_row);
+    let hardware_row = create_nav_row(tr("Hardware"), "computer-symbolic");
+    let tools_row = create_nav_row(tr("System Tools"), &crate::icons::doctor_icon());
+    system_list.append(&hardware_row);
+    system_list.append(&tools_row);
     system_group.add(&system_list);
     sidebar_box.append(&system_group);
 

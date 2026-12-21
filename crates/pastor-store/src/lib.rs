@@ -44,6 +44,7 @@ pub struct Store {
     /// checked in every install/remove event loop to prevent the transaction
     /// from resurrecting after a cancel.
     cancelled: Arc<RwLock<HashSet<String>>>,
+    probe_cache: Arc<RwLock<Option<pastor_drivers::ProbeReport>>>,
     tx_broadcaster: broadcast::Sender<ActiveTransactionEvent>,
 }
 
@@ -112,6 +113,7 @@ impl Store {
             modules: Arc::new(RwLock::new(ModuleConfig::load())),
             active_transactions: Arc::new(RwLock::new(HashMap::new())),
             cancelled: Arc::new(RwLock::new(HashSet::new())),
+            probe_cache: Arc::new(RwLock::new(None)),
             tx_broadcaster,
         }
     }
@@ -126,6 +128,7 @@ impl Store {
             modules: Arc::new(RwLock::new(ModuleConfig::default())),
             active_transactions: Arc::new(RwLock::new(HashMap::new())),
             cancelled: Arc::new(RwLock::new(HashSet::new())),
+            probe_cache: Arc::new(RwLock::new(None)),
             tx_broadcaster,
         }
     }
@@ -143,6 +146,7 @@ impl Store {
             modules: Arc::new(RwLock::new(ModuleConfig::load())),
             active_transactions: Arc::new(RwLock::new(HashMap::new())),
             cancelled: Arc::new(RwLock::new(HashSet::new())),
+            probe_cache: Arc::new(RwLock::new(None)),
             tx_broadcaster,
         }
     }
@@ -159,12 +163,69 @@ impl Store {
             modules: Arc::new(RwLock::new(ModuleConfig::load())),
             active_transactions: Arc::new(RwLock::new(HashMap::new())),
             cancelled: Arc::new(RwLock::new(HashSet::new())),
+            probe_cache: Arc::new(RwLock::new(None)),
             tx_broadcaster,
         }
     }
 
     pub fn snapshot_backend(&self) -> Arc<dyn SnapshotBackend> {
         self.snapshot_backend.clone()
+    }
+
+    /// Probes system hardware (PCI/USB + installed driver packages) in a blocking
+    /// thread and caches the result until `force_refresh` is requested.
+    pub async fn probe_hardware(
+        &self,
+        force_refresh: bool,
+    ) -> Result<pastor_drivers::ProbeReport, PastorError> {
+        if !force_refresh
+            && let Ok(guard) = self.probe_cache.read()
+            && let Some(ref cached) = *guard
+        {
+            return Ok(cached.clone());
+        }
+
+        let report = tokio::task::spawn_blocking(pastor_drivers::build_probe_report)
+            .await
+            .map_err(|e| PastorError::BackendError {
+                backend: "drivers".into(),
+                message: format!("Hardware probe task failed: {e}"),
+            })?;
+
+        if let Ok(mut guard) = self.probe_cache.write() {
+            *guard = Some(report.clone());
+        }
+
+        Ok(report)
+    }
+
+    /// Runs a privileged hardware driver job via the unified `pastor-alpm` worker
+    /// and returns a `TransactionEvent` stream for `TransactionBar`.
+    pub fn run_driver_job(&self, job: pastor_drivers::DriverJob) -> Receiver<TransactionEvent> {
+        let (tx, rx) = mpsc::channel(100);
+        let alpm = self.alpm_backend.clone();
+        tokio::spawn(async move {
+            if let Some(backend) = alpm {
+                if let Err(e) = backend.run_driver_job(job, tx.clone()).await {
+                    let _ = tx
+                        .send(TransactionEvent {
+                            step: TransactionStep::Failed(e.to_string()),
+                            progress_fraction: 1.0,
+                            log_message: format!("Driver operation failed: {e}"),
+                        })
+                        .await;
+                }
+            } else {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Failed("ALPM backend is not available".into()),
+                        progress_fraction: 1.0,
+                        log_message: "Cannot run driver job without ALPM backend".into(),
+                    })
+                    .await;
+            }
+        });
+        rx
     }
 
     pub fn module_config(&self) -> ModuleConfig {
@@ -236,16 +297,21 @@ impl Store {
             priority(a).cmp(&priority(b))
         });
 
-        // Enrich packages lacking icons with Flathub/AppStream icons matching the same app name
+        // Enrich packages lacking icons with matching Flathub/AppStream icons using exact title/name keys.
         let mut icon_map: std::collections::HashMap<String, PackageIcon> =
             std::collections::HashMap::new();
         for p in &all_pkgs {
             if let Some(ref icon) = p.icon
                 && matches!(icon, PackageIcon::LocalPath(_))
             {
-                let short = p.name.rsplit('.').next().unwrap_or(&p.name).to_lowercase();
-                icon_map.insert(short, icon.clone());
-                icon_map.insert(p.display_title().to_lowercase(), icon.clone());
+                let exact_name = p.name.strip_suffix(".desktop").unwrap_or(&p.name).to_lowercase();
+                if !exact_name.is_empty() {
+                    icon_map.entry(exact_name).or_insert_with(|| icon.clone());
+                }
+                let title = p.display_title().trim().to_lowercase();
+                if !title.is_empty() && title != "application" && title != "package" {
+                    icon_map.entry(title).or_insert_with(|| icon.clone());
+                }
             }
         }
 
@@ -260,10 +326,11 @@ impl Store {
                 _ => false,
             };
             if is_generic {
-                let short = p.name.rsplit('.').next().unwrap_or(&p.name).to_lowercase();
+                let exact_name = p.name.strip_suffix(".desktop").unwrap_or(&p.name).to_lowercase();
+                let title = p.display_title().trim().to_lowercase();
                 if let Some(icon) = icon_map
-                    .get(&short)
-                    .or_else(|| icon_map.get(&p.display_title().to_lowercase()))
+                    .get(&exact_name)
+                    .or_else(|| icon_map.get(&title))
                 {
                     p.icon = Some(icon.clone());
                 }
@@ -363,21 +430,7 @@ impl Store {
                 }
             }
         }
-        // Check for available updates to mark PackageState::UpdateAvailable
-        if let Ok(updates) = self.get_updates().await {
-            let update_ids: std::collections::HashSet<String> =
-                updates.into_iter().map(|u| u.id.name).collect();
-            for p in &mut installed {
-                let clean = p.id.name.strip_suffix(".desktop").unwrap_or(&p.id.name);
-                if update_ids.contains(&p.id.name)
-                    || update_ids.contains(&p.name)
-                    || update_ids.contains(clean)
-                {
-                    p.state = PackageState::UpdateAvailable;
-                }
-            }
-        }
-
+        // Avoid triggering network repo syncs just by opening the Installed view.
         Ok(installed)
     }
 
@@ -525,12 +578,6 @@ impl Store {
                 backend: "aur".into(),
                 message: "AUR backend is not registered or available".into(),
             })
-        }
-    }
-
-    pub fn set_aur_sandbox_enabled(&self, package_name: &str, enabled: bool) {
-        if let Some(ref aur) = self.aur_backend {
-            aur.set_sandbox_for_package(package_name, enabled);
         }
     }
 

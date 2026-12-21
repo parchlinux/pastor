@@ -1,92 +1,46 @@
 pub const APP_CSS: &str = r#"
 /* Parch Store Custom Styling */
 
-.parch-badge-world {
-    background-color: alpha(@blue_3, 0.2);
-    color: @blue_3;
-    border: 1px solid alpha(@blue_3, 0.4);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: bold;
-    font-size: 0.82rem;
-}
-
-.parch-badge-void {
-    background-color: alpha(@orange_3, 0.2);
-    color: @orange_3;
-    border: 1px solid alpha(@orange_3, 0.4);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: bold;
-    font-size: 0.82rem;
-}
-
-.parch-badge-arch {
-    background-color: alpha(@blue_4, 0.15);
-    color: @blue_4;
-    border: 1px solid alpha(@blue_4, 0.3);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: 600;
-    font-size: 0.82rem;
+/* Subtle neutral source labels; warning tint reserved for AUR and Updates */
+.parch-badge-world,
+.parch-badge-void,
+.parch-badge-arch,
+.parch-badge-flatpak,
+.parch-badge-bootc,
+.parch-badge-waydroid {
+    background-color: alpha(@window_fg_color, 0.08);
+    color: alpha(@window_fg_color, 0.78);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-weight: 500;
+    font-size: 0.76rem;
 }
 
 .parch-badge-aur {
-    background-color: alpha(@purple_3, 0.18);
-    color: @purple_3;
-    border: 1px solid alpha(@purple_3, 0.35);
-    border-radius: 9999px;
-    padding: 3px 10px;
+    background-color: alpha(@orange_3, 0.14);
+    color: @orange_4;
+    border-radius: 6px;
+    padding: 2px 7px;
     font-weight: 600;
-    font-size: 0.82rem;
-}
-
-.parch-badge-flatpak {
-    background-color: alpha(@accent_color, 0.15);
-    color: @accent_color;
-    border: 1px solid alpha(@accent_color, 0.3);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: 600;
-    font-size: 0.82rem;
-}
-
-.parch-badge-bootc {
-    background-color: alpha(@green_3, 0.18);
-    color: @green_3;
-    border: 1px solid alpha(@green_3, 0.35);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: bold;
-    font-size: 0.82rem;
-}
-
-.parch-badge-waydroid {
-    background-color: alpha(@green_4, 0.15);
-    color: @green_4;
-    border: 1px solid alpha(@green_4, 0.3);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: 600;
-    font-size: 0.82rem;
+    font-size: 0.76rem;
 }
 
 .parch-badge-update {
-    background-color: alpha(@orange_3, 0.18);
-    color: @orange_3;
-    border: 1px solid alpha(@orange_3, 0.4);
-    border-radius: 9999px;
-    padding: 2px 9px;
+    background-color: alpha(@accent_color, 0.14);
+    color: @accent_color;
+    border-radius: 6px;
+    padding: 2px 7px;
     font-weight: 600;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
 }
 
 .hero-banner {
-    background: linear-gradient(135deg, alpha(@accent_color, 0.85) 0%, alpha(@purple_3, 0.85) 100%);
-    color: white;
+    background-color: @card_bg_color;
+    color: @window_fg_color;
+    border: 1px solid alpha(@borders, 0.65);
     border-radius: 12px;
-    padding: 24px;
-    margin: 12px 18px;
+    padding: 20px;
+    margin: 8px 16px;
 }
 
 .featured-card {
@@ -240,6 +194,57 @@ button.dependency-tag:hover {
     min-height: 44px;
     padding: 8px 24px;
     font-weight: 600;
+}
+
+.carousel-arrow-btn {
+    min-width: 36px;
+    min-height: 36px;
+    opacity: 0.88;
+}
+
+.carousel-arrow-btn:hover {
+    opacity: 1.0;
+}
+
+/* Apple App Store inspired clean details page */
+.store-app-icon {
+    border-radius: 22px;
+    padding: 4px;
+    background-color: alpha(@window_fg_color, 0.04);
+}
+
+.store-detail-title {
+    font-size: 1.85rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.store-detail-subtitle {
+    font-size: 1.0rem;
+    line-height: 1.35;
+}
+
+.store-stat-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    opacity: 0.6;
+}
+
+.store-stat-value {
+    font-size: 0.96rem;
+    font-weight: 600;
+}
+
+.store-preview-frame {
+    border-radius: 14px;
+    background-color: alpha(@window_fg_color, 0.03);
+    padding: 12px;
+}
+
+.store-about-body {
+    font-size: 0.96rem;
+    line-height: 1.5;
 }
 
 .pastor-narrow .details-primary-action-btn {

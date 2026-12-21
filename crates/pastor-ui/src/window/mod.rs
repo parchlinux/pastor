@@ -31,6 +31,7 @@ pub struct MainWindow {
     window: adw::ApplicationWindow,
     show_updates_fn: Rc<dyn Fn()>,
     show_explore_fn: Rc<dyn Fn()>,
+    show_hardware_fn: Rc<dyn Fn()>,
     show_installed_fn: Rc<dyn Fn()>,
     show_settings_fn: Rc<dyn Fn()>,
     show_snapshots_fn: Rc<dyn Fn()>,
@@ -63,10 +64,11 @@ impl MainWindow {
             .min_sidebar_width(180.0)
             .max_sidebar_width(320.0)
             .sidebar_width_fraction(0.25)
+            .sidebar_width_unit(adw::LengthUnit::Px)
             .enable_hide_gesture(true)
             .enable_show_gesture(true)
-            .collapsed(true)
-            .show_sidebar(false)
+            .collapsed(false)
+            .show_sidebar(true)
             .build();
 
         // -------------------------
@@ -300,6 +302,8 @@ impl MainWindow {
                         "deb" => (pastor_core::tr("Deb Installer").to_string(), "".to_string()),
                         "appimage" => (pastor_core::tr("AppImages").to_string(), "".to_string()),
                         "bulk" => (pastor_core::tr("Bulk Install").to_string(), "".to_string()),
+                        "tools" => (pastor_core::tr("System Tools").to_string(), "".to_string()),
+                        "hardware" => (pastor_core::tr("Hardware & Drivers").to_string(), "".to_string()),
                         _ => (prev.clone(), "".to_string()),
                     };
                     *cur_t.borrow_mut() = t;
@@ -403,6 +407,11 @@ impl MainWindow {
                         || name == "snapshots"
                         || name == "downgrade"
                         || name == "settings"
+                        || (cur == "tools"
+                            && (name == "doctor"
+                                || name == "deb"
+                                || name == "appimage"
+                                || name == "bulk"))
                     {
                         history_rc.borrow_mut().push(cur);
                         back_btn.set_visible(true);
@@ -410,6 +419,8 @@ impl MainWindow {
                         || name == "installed"
                         || name == "updates"
                         || name == "immutable"
+                        || name == "tools"
+                        || name == "hardware"
                         || name == "doctor"
                         || name == "deb"
                         || name == "appimage"
@@ -431,6 +442,8 @@ impl MainWindow {
                     "deb" => (pastor_core::tr("Deb Installer"), ""),
                     "appimage" => (pastor_core::tr("AppImages"), ""),
                     "bulk" => (pastor_core::tr("Bulk Install"), ""),
+                    "tools" => (pastor_core::tr("System Tools"), ""),
+                    "hardware" => (pastor_core::tr("Hardware & Drivers"), ""),
                     _ => (name, ""),
                 };
                 *cur_t.borrow_mut() = t.to_string();
@@ -938,34 +951,58 @@ impl MainWindow {
                 }
                 nav_list_for_sys.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list_for_sys.select_row(Option::<&gtk4::ListBoxRow>::None);
-                match row.index() {
-                    0 => {
-                        let s = store.clone();
-                        let go_back_c = go_back_sys.clone();
-                        let on_tx_c = on_tx.clone();
-                        let doc_view = crate::views::create_doctor_view(
-                            s,
-                            move || {
-                                go_back_c();
-                            },
-                            on_tx_c,
-                        );
-                        nav("doctor", Some(doc_view));
-                    }
-                    1 => {
-                        app_handle_sys.activate_action("snapshots", None);
-                    }
-                    2 => {
-                        nav("deb", Some(deb_handle_sys.root.clone().upcast()));
-                    }
-                    3 => {
-                        appimage_handle_sys.refresh_list();
-                        nav("appimage", Some(appimage_handle_sys.root.clone().upcast()));
-                    }
-                    4 => {
-                        nav("bulk", Some(bulk_handle_sys.root.clone().upcast()));
-                    }
-                    _ => {}
+                if row.index() == 0 {
+                    let view = crate::views::drivers::create_drivers_view(
+                        store.clone(),
+                        on_tx.clone(),
+                    );
+                    nav("hardware", Some(view));
+                } else if row.index() == 1 {
+                    let s = store.clone();
+                    let go_back_c = go_back_sys.clone();
+                    let on_tx_c = on_tx.clone();
+                    let nav_doc = nav.clone();
+                    let app_snap = app_handle_sys.clone();
+                    let app_down = app_handle_sys.clone();
+                    let nav_deb = nav.clone();
+                    let deb_h = deb_handle_sys.clone();
+                    let nav_app = nav.clone();
+                    let app_h = appimage_handle_sys.clone();
+                    let nav_bulk = nav.clone();
+                    let bulk_h = bulk_handle_sys.clone();
+
+                    let tools_view = crate::views::system_tools_view::create_system_tools_view(
+                        crate::views::system_tools_view::SystemToolsActions {
+                            on_doctor: Rc::new(move || {
+                                let doc_view = crate::views::create_doctor_view(
+                                    s.clone(),
+                                    {
+                                        let gb = go_back_c.clone();
+                                        move || gb()
+                                    },
+                                    on_tx_c.clone(),
+                                );
+                                nav_doc("doctor", Some(doc_view));
+                            }),
+                            on_snapshots: Rc::new(move || {
+                                app_snap.activate_action("snapshots", None);
+                            }),
+                            on_downgrade: Rc::new(move || {
+                                app_down.activate_action("downgrade", None);
+                            }),
+                            on_deb: Rc::new(move || {
+                                nav_deb("deb", Some(deb_h.root.clone().upcast()));
+                            }),
+                            on_appimages: Rc::new(move || {
+                                app_h.refresh_list();
+                                nav_app("appimage", Some(app_h.root.clone().upcast()));
+                            }),
+                            on_bulk: Rc::new(move || {
+                                nav_bulk("bulk", Some(bulk_h.root.clone().upcast()));
+                            }),
+                        },
+                    );
+                    nav("tools", Some(tools_view));
                 }
             });
         }
@@ -979,7 +1016,7 @@ impl MainWindow {
             Rc::new(move |specs: Vec<pastor_core::BulkPackageSpec>| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(4) {
+                if let Some(row) = sys_list.row_at_index(1) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("bulk", Some(bulk_handle.root.clone().upcast()));
@@ -996,7 +1033,7 @@ impl MainWindow {
             Rc::new(move |path: std::path::PathBuf| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(2) {
+                if let Some(row) = sys_list.row_at_index(1) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("deb", Some(deb_handle.root.clone().upcast()));
@@ -1013,7 +1050,7 @@ impl MainWindow {
             Rc::new(move |path: std::path::PathBuf| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(3) {
+                if let Some(row) = sys_list.row_at_index(1) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("appimage", Some(app_handle_v.root.clone().upcast()));
@@ -1131,10 +1168,29 @@ impl MainWindow {
             });
         }
 
+        let show_hardware_fn: Rc<dyn Fn()> = {
+            let nav = navigate_to_view.clone();
+            let store = store_rc.clone();
+            let on_tx = on_tx_start.clone();
+            let nav_list = sidebar.nav_list.clone();
+            let cat_list = sidebar.cat_list.clone();
+            let sys_list = sidebar.system_list.clone();
+            Rc::new(move || {
+                nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
+                cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
+                if let Some(row) = sys_list.row_at_index(0) {
+                    sys_list.select_row(Some(&row));
+                }
+                let view = crate::views::drivers::create_drivers_view(store.clone(), on_tx.clone());
+                nav("hardware", Some(view));
+            })
+        };
+
         Self {
             window,
             show_updates_fn: show_updates_impl,
             show_explore_fn: show_explore_impl,
+            show_hardware_fn,
             show_installed_fn: show_installed_impl,
             show_settings_fn,
             show_snapshots_fn,
@@ -1154,6 +1210,11 @@ impl MainWindow {
     pub fn show_explore(&self) {
         self.window.present();
         (self.show_explore_fn)();
+    }
+
+    pub fn show_hardware(&self) {
+        self.window.present();
+        (self.show_hardware_fn)();
     }
 
     pub fn show_installed(&self) {
@@ -1229,8 +1290,12 @@ impl MainWindow {
             }
         }
         match crate::uri_handler::parse_uri(uri) {
-            Some(crate::uri_handler::PastorRoute::Install(pkg)) => {
+            Some(crate::uri_handler::PastorRoute::Install(pkg))
+            | Some(crate::uri_handler::PastorRoute::Uninstall(pkg)) => {
                 self.open_package(&pkg);
+            }
+            Some(crate::uri_handler::PastorRoute::Hardware) => {
+                self.show_hardware();
             }
             Some(crate::uri_handler::PastorRoute::Details(pkg)) => {
                 self.open_package(&pkg);

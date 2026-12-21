@@ -110,13 +110,14 @@ pub fn create_explore_view(
     // APPLICATION SECTIONS
     // ----------------------------------------------------
 
-    // 1. Trending Applications
+    // 1. Trending Applications (loads immediately)
     content_box.append(&create_category_section(
         "Trending Applications",
         "Most popular community software and essentials",
         PackageCategory::Featured,
         8,
         false,
+        0,
         PackageListActions {
             store: store.clone(),
             monitor: monitor.clone(),
@@ -126,13 +127,14 @@ pub fn create_explore_view(
         on_category_select.clone(),
     ));
 
-    // 2. Parch Picks
+    // 2. Parch Picks (loads immediately)
     content_box.append(&create_category_section(
         "Parch Picks",
         "Curated utilities and verified software for your desktop",
         PackageCategory::ParchPicks,
         6,
         false,
+        0,
         PackageListActions {
             store: store.clone(),
             monitor: monitor.clone(),
@@ -142,13 +144,14 @@ pub fn create_explore_view(
         on_category_select.clone(),
     ));
 
-    // 3. Internet & Web
+    // 3. Internet & Web (staggered)
     content_box.append(&create_category_section(
         "Internet & Web",
         "Browsers, messengers, downloaders, and network tools",
         PackageCategory::Internet,
         6,
         true,
+        120,
         PackageListActions {
             store: store.clone(),
             monitor: monitor.clone(),
@@ -158,13 +161,14 @@ pub fn create_explore_view(
         on_category_select.clone(),
     ));
 
-    // 4. Audio & Video
+    // 4. Audio & Video (staggered)
     content_box.append(&create_category_section(
         "Audio & Video",
         "Media players, video editors, and audio production tools",
         PackageCategory::Multimedia,
         6,
         true,
+        220,
         PackageListActions {
             store: store.clone(),
             monitor: monitor.clone(),
@@ -174,13 +178,14 @@ pub fn create_explore_view(
         on_category_select.clone(),
     ));
 
-    // 5. Productivity & Office
+    // 5. Productivity & Office (staggered)
     content_box.append(&create_category_section(
         "Productivity & Office",
         "Document editors, spreadsheets, and organizational apps",
         PackageCategory::Office,
         6,
         true,
+        320,
         PackageListActions {
             store: store.clone(),
             monitor: monitor.clone(),
@@ -190,13 +195,14 @@ pub fn create_explore_view(
         on_category_select.clone(),
     ));
 
-    // 6. Development Tools
+    // 6. Development Tools (staggered)
     content_box.append(&create_category_section(
         "Development Tools",
         "IDEs, compilers, debuggers, and developer utilities",
         PackageCategory::Development,
         6,
         true,
+        420,
         PackageListActions {
             store: store.clone(),
             monitor: monitor.clone(),
@@ -206,7 +212,12 @@ pub fn create_explore_view(
         on_category_select.clone(),
     ));
 
-    scrolled.set_child(Some(&content_box));
+    let clamp = adw::Clamp::builder()
+        .maximum_size(960)
+        .tightening_threshold(720)
+        .build();
+    clamp.set_child(Some(&content_box));
+    scrolled.set_child(Some(&clamp));
     scrolled.upcast()
 }
 
@@ -216,6 +227,7 @@ fn create_category_section(
     category: PackageCategory,
     max_items: usize,
     show_see_all: bool,
+    delay_ms: u64,
     actions: PackageListActions,
     on_category_select: impl Fn(PackageCategory) + 'static + Clone,
 ) -> gtk4::Widget {
@@ -278,6 +290,9 @@ fn create_category_section(
     let group_c = group.clone();
 
     glib::spawn_future_local(async move {
+        if delay_ms > 0 {
+            glib::timeout_future(std::time::Duration::from_millis(delay_ms)).await;
+        }
         if let Ok(mut pkgs) = store_c.get_by_category(category).await {
             if pkgs.is_empty() {
                 group_c.set_visible(false);
@@ -348,7 +363,7 @@ fn create_banner_card(
         .build();
 
     let eyebrow_lbl = gtk4::Label::builder()
-        .label("SPOTLIGHT PICK")
+        .label(pastor_core::tr("SPOTLIGHT PICK"))
         .css_classes(["cascade-eyebrow"])
         .halign(gtk4::Align::Start)
         .build();
@@ -427,9 +442,9 @@ fn create_banner_card(
 
     let action_btn = gtk4::Button::builder()
         .label(if pkg.is_installed() {
-            "Open"
+            pastor_core::tr("Open")
         } else {
-            "Install"
+            pastor_core::tr("Install")
         })
         .css_classes(["suggested-action", "cascade-get-btn"])
         .valign(gtk4::Align::Center)
@@ -443,12 +458,37 @@ fn create_banner_card(
     footer_box.append(&action_btn);
     card.append(&footer_box);
 
+    // Only open details on a true tap/click, never when starting a mouse drag or touch swipe.
     let gesture = gtk4::GestureClick::new();
-    let on_sel_card = on_select;
-    let pkg_card = pkg.clone();
-    gesture.connect_pressed(move |_, _, _, _| {
-        on_sel_card(pkg_card.clone());
-    });
+    let press_origin = std::rc::Rc::new(std::cell::Cell::new(None::<(f64, f64)>));
+    {
+        let origin = press_origin.clone();
+        gesture.connect_pressed(move |_, n_press, x, y| {
+            if n_press == 1 {
+                origin.set(Some((x, y)));
+            } else {
+                origin.set(None);
+            }
+        });
+    }
+    {
+        let origin = press_origin.clone();
+        let on_sel_card = on_select;
+        let pkg_card = pkg.clone();
+        gesture.connect_released(move |_, _, x, y| {
+            if let Some((sx, sy)) = origin.take()
+                && (x - sx).hypot(y - sy) < 8.0
+            {
+                on_sel_card(pkg_card.clone());
+            }
+        });
+    }
+    {
+        let origin = press_origin;
+        gesture.connect_cancel(move |_, _| {
+            origin.set(None);
+        });
+    }
     card.add_controller(gesture);
 
     card.upcast()

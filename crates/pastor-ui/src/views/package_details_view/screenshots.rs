@@ -75,13 +75,21 @@ pub fn create_screenshot_widget(url: &str) -> gtk4::Widget {
             let target_for_thread = target_file.clone();
             let res = tokio::task::spawn_blocking(
                 move || -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-                    let resp = ureq::get(&url_string)
+                    use std::io::Read;
+                    const MAX_SCREENSHOT_BYTES: u64 = 10 * 1024 * 1024;
+                    let agent = ureq::AgentBuilder::new()
+                        .try_proxy_from_env(true)
                         .timeout(std::time::Duration::from_secs(8))
-                        .call()?;
-                    let mut reader = resp.into_reader();
+                        .build();
+                    let resp = agent.get(&url_string).call()?;
+                    let mut reader = resp.into_reader().take(MAX_SCREENSHOT_BYTES + 1);
                     let tmp_file = target_for_thread.with_extension("tmp");
                     let mut f = std::fs::File::create(&tmp_file)?;
-                    std::io::copy(&mut reader, &mut f)?;
+                    let copied = std::io::copy(&mut reader, &mut f)?;
+                    if copied > MAX_SCREENSHOT_BYTES {
+                        let _ = std::fs::remove_file(&tmp_file);
+                        return Err("screenshot exceeds 10 MiB limit".into());
+                    }
                     std::fs::rename(&tmp_file, &target_for_thread)?;
                     Ok(())
                 },

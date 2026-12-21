@@ -80,11 +80,75 @@ fn create_alpm() -> Result<alpm::Alpm, Box<dyn std::error::Error>> {
     Ok(handle)
 }
 
+fn format_prepare_error(err: alpm::PrepareError) -> String {
+    let base = err.error().to_string();
+    let mut lines = vec![format!("Transaction prepare failed: {base}")];
+    match err.data() {
+        Some(alpm::PrepareData::UnsatisfiedDeps(deps)) => {
+            for d in deps {
+                let causing = d.causing_pkg().unwrap_or("unknown");
+                lines.push(format!(
+                    "• '{}' requires '{}' (blocked by '{}')",
+                    d.target(),
+                    d.depend(),
+                    causing
+                ));
+            }
+            lines.push(
+                "Hint: wait for repository rebuilds, refresh mirrors, or temporarily hold the conflicting package in /etc/pacman.conf (IgnorePkg)."
+                    .to_string(),
+            );
+        }
+        Some(alpm::PrepareData::ConflictingDeps(conflicts)) => {
+            for c in conflicts {
+                lines.push(format!(
+                    "• Conflict between '{}' and '{}' (reason: {})",
+                    c.package1().name(),
+                    c.package2().name(),
+                    c.reason()
+                ));
+            }
+            lines.push(
+                "Hint: review conflicting packages before removing or replacing one of them."
+                    .to_string(),
+            );
+        }
+        Some(alpm::PrepareData::PkgInvalidArch(pkgs)) => {
+            for p in pkgs {
+                lines.push(format!("• Invalid architecture for package '{}'", p.name()));
+            }
+        }
+        None => {}
+    }
+    lines.join("\n")
+}
+
+fn prepare_tx(alpm: &mut alpm::Alpm) -> Result<(), String> {
+    alpm.trans_prepare().map_err(format_prepare_error)
+}
+
 fn setup_callbacks(alpm: &mut alpm::Alpm) {
     use std::time::{Duration, Instant};
 
-    alpm.set_log_cb((), |_level: LogLevel, msg: &str, _| {
-        tracing::debug!("alpm: {}", msg);
+    alpm.set_log_cb((), |level: LogLevel, msg: &str, _| {
+        let trimmed = msg.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if matches!(level, LogLevel::WARNING | LogLevel::ERROR)
+            || trimmed.contains("is newer than")
+            || trimmed.contains("ignoring package upgrade")
+            || trimmed.contains("breaks dependency")
+        {
+            WorkerEvent {
+                step: "ApplyingChanges".to_string(),
+                progress_fraction: 0.05,
+                log_message: trimmed.to_string(),
+            }
+            .emit();
+        } else {
+            tracing::debug!("alpm: {}", trimmed);
+        }
     });
 
     alpm.set_dl_cb(
@@ -307,7 +371,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     alpm.trans_add_pkg(pkg).map_err(|e| e.to_string())?;
                 }
 
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -364,7 +428,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     alpm.trans_add_pkg(pkg).map_err(|e| e.to_string())?;
                 }
 
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -401,7 +465,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 if alpm.trans_add().is_empty() {
                     return Ok(());
                 }
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -439,7 +503,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     alpm.trans_remove_pkg(pkg).map_err(|e| e.to_string())?;
                 }
 
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -492,7 +556,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     .pkg_load(path_bytes, true, alpm::SigLevel::PACKAGE_OPTIONAL)
                     .map_err(|e| e.to_string())?;
                 alpm.trans_add_pkg(loaded_pkg).map_err(|e| e.to_string())?;
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -510,6 +574,193 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     "Downgrade successfully completed".to_string()
                 },
+            }
+            .emit();
+        }
+        "driver-job" => {
+            let Some(json_payload) = args.get(1) else {
+                return Err("No driver job JSON payload provided".into());
+            };
+            let job: pastor_drivers::DriverJob = serde_json::from_str(json_payload)?;
+            WorkerEvent {
+                step: "ApplyingChanges".to_string(),
+                progress_fraction: 0.05,
+                log_message: format!("Starting: {}", job.description),
+            }
+            .emit();
+
+            let total = job.actions.len().max(1);
+            for (idx, act) in job.actions.into_iter().enumerate() {
+                let frac = ((idx as f32) / (total as f32)).max(0.1).min(0.95);
+                match act {
+                    pastor_drivers::DriverAction::InstallPackages { packages } => {
+                        if packages.is_empty() {
+                            continue;
+                        }
+                        WorkerEvent {
+                            step: "ApplyingChanges".to_string(),
+                            progress_fraction: frac,
+                            log_message: format!("Installing packages: {}", packages.join(", ")),
+                        }
+                        .emit();
+                        alpm.trans_init(TransFlag::NONE)?;
+                        let res: Result<(), String> = (|| {
+                            for name in &packages {
+                                let pkg = alpm.syncdbs().pkg(name.as_str()).map_err(|e| e.to_string())?;
+                                alpm.trans_add_pkg(pkg).map_err(|e| e.to_string())?;
+                            }
+                            prepare_tx(&mut alpm)?;
+                            alpm.trans_commit().map_err(|e| e.to_string())?;
+                            Ok(())
+                        })();
+                        let _ = alpm.trans_release();
+                        res?;
+                    }
+                    pastor_drivers::DriverAction::RemovePackages { packages } => {
+                        if packages.is_empty() {
+                            continue;
+                        }
+                        WorkerEvent {
+                            step: "ApplyingChanges".to_string(),
+                            progress_fraction: frac,
+                            log_message: format!("Removing packages: {}", packages.join(", ")),
+                        }
+                        .emit();
+                        alpm.trans_init(TransFlag::NONE)?;
+                        let res: Result<(), String> = (|| {
+                            for name in &packages {
+                                if let Ok(pkg) = alpm.localdb().pkg(name.as_str()) {
+                                    alpm.trans_remove_pkg(pkg).map_err(|e| e.to_string())?;
+                                }
+                            }
+                            prepare_tx(&mut alpm)?;
+                            alpm.trans_commit().map_err(|e| e.to_string())?;
+                            Ok(())
+                        })();
+                        let _ = alpm.trans_release();
+                        res?;
+                    }
+                    pastor_drivers::DriverAction::EnsureMkinitcpioModules { modules } => {
+                        for m in &modules {
+                            if !pastor_drivers::is_valid_module_name(m) {
+                                return Err(format!("Invalid kernel module name: {m}").into());
+                            }
+                        }
+                        let path = "/etc/mkinitcpio.conf";
+                        let existing = std::fs::read_to_string(path).unwrap_or_default();
+                        let updated = pastor_drivers::insert_mkinitcpio_modules(&existing, &modules);
+                        if updated != existing {
+                            std::fs::write(path, updated)?;
+                            WorkerEvent {
+                                step: "ApplyingChanges".to_string(),
+                                progress_fraction: frac,
+                                log_message: format!("Updated {path} MODULES with {}", modules.join(" ")),
+                            }
+                            .emit();
+                        }
+                    }
+                    pastor_drivers::DriverAction::MkinitcpioAll => {
+                        WorkerEvent {
+                            step: "ApplyingChanges".to_string(),
+                            progress_fraction: frac,
+                            log_message: "Rebuilding initramfs (mkinitcpio -P)...".to_string(),
+                        }
+                        .emit();
+                        let status = std::process::Command::new("mkinitcpio").arg("-P").status()?;
+                        if !status.success() {
+                            return Err("mkinitcpio -P failed".into());
+                        }
+                    }
+                    pastor_drivers::DriverAction::WriteModprobeConf { path, content } => {
+                        if !pastor_drivers::is_allowed_modprobe_path(&path) {
+                            return Err(format!("Disallowed modprobe path: {path}").into());
+                        }
+                        if let Some(parent) = std::path::Path::new(&path).parent() {
+                            std::fs::create_dir_all(parent)?;
+                        }
+                        std::fs::write(&path, content)?;
+                        WorkerEvent {
+                            step: "ApplyingChanges".to_string(),
+                            progress_fraction: frac,
+                            log_message: format!("Wrote {path}"),
+                        }
+                        .emit();
+                    }
+                    pastor_drivers::DriverAction::RemoveModprobeConf { path } => {
+                        if !pastor_drivers::is_allowed_modprobe_path(&path) {
+                            return Err(format!("Disallowed modprobe path: {path}").into());
+                        }
+                        if std::path::Path::new(&path).exists() {
+                            std::fs::remove_file(&path)?;
+                            WorkerEvent {
+                                step: "ApplyingChanges".to_string(),
+                                progress_fraction: frac,
+                                log_message: format!("Removed {path}"),
+                            }
+                            .emit();
+                        }
+                    }
+                    pastor_drivers::DriverAction::BlacklistModule { module } => {
+                        if !pastor_drivers::is_valid_module_name(&module) {
+                            return Err(format!("Invalid kernel module name: {module}").into());
+                        }
+                        let path = "/etc/modprobe.d/pastor-driver-blacklist.conf";
+                        let existing = std::fs::read_to_string(path).unwrap_or_default();
+                        let target = format!("blacklist {module}");
+                        if !existing.lines().any(|l| l.trim() == target) {
+                            let mut lines: Vec<&str> = existing.lines().collect();
+                            lines.push(&target);
+                            std::fs::write(path, lines.join("\n") + "\n")?;
+                        }
+                        let _ = std::process::Command::new("modprobe").args(["-r", &module]).status();
+                    }
+                    pastor_drivers::DriverAction::UnblacklistModule { module } => {
+                        if !pastor_drivers::is_valid_module_name(&module) {
+                            return Err(format!("Invalid kernel module name: {module}").into());
+                        }
+                        let path = "/etc/modprobe.d/pastor-driver-blacklist.conf";
+                        if let Ok(existing) = std::fs::read_to_string(path) {
+                            let target = format!("blacklist {module}");
+                            let kept: Vec<&str> =
+                                existing.lines().filter(|l| l.trim() != target).collect();
+                            let new_content = if kept.is_empty() {
+                                String::new()
+                            } else {
+                                kept.join("\n") + "\n"
+                            };
+                            std::fs::write(path, new_content)?;
+                        }
+                        let _ = std::process::Command::new("modprobe").arg(&module).status();
+                    }
+                    pastor_drivers::DriverAction::SystemdEnableNow { unit } => {
+                        let _ = std::process::Command::new("systemctl")
+                            .args(["enable", "--now", &unit])
+                            .status();
+                        WorkerEvent {
+                            step: "ApplyingChanges".to_string(),
+                            progress_fraction: frac,
+                            log_message: format!("Enabled {unit}"),
+                        }
+                        .emit();
+                    }
+                    pastor_drivers::DriverAction::SystemdDisableNow { unit } => {
+                        let _ = std::process::Command::new("systemctl")
+                            .args(["disable", "--now", &unit])
+                            .status();
+                        WorkerEvent {
+                            step: "ApplyingChanges".to_string(),
+                            progress_fraction: frac,
+                            log_message: format!("Disabled {unit}"),
+                        }
+                        .emit();
+                    }
+                }
+            }
+
+            WorkerEvent {
+                step: "Completed".to_string(),
+                progress_fraction: 1.0,
+                log_message: "Driver operation completed successfully".to_string(),
             }
             .emit();
         }

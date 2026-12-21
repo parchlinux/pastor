@@ -24,38 +24,18 @@ pub fn create_doctor_view(
         .css_classes(["doctor-content"])
         .build();
 
-    // Title & Header bar
-    let header_box = gtk4::Box::builder()
-        .orientation(gtk4::Orientation::Horizontal)
-        .spacing(12)
-        .halign(gtk4::Align::Fill)
+    // Health Summary card (single calm header; main title lives in AdwHeaderBar)
+    let summary_group = adw::PreferencesGroup::new();
+    let summary_row = adw::ActionRow::builder()
+        .title(tr("Scanning system health…"))
+        .subtitle(tr("Checking .pacnew drift, orphans, cache, and database lock"))
         .build();
-
-    let title_vbox = gtk4::Box::builder()
-        .orientation(gtk4::Orientation::Vertical)
-        .spacing(2)
-        .hexpand(true)
+    let summary_icon = gtk4::Image::builder()
+        .icon_name("emblem-system-symbolic")
+        .pixel_size(24)
+        .valign(gtk4::Align::Center)
         .build();
-
-    let title_lbl = gtk4::Label::builder()
-        .label(tr("Parch Doctor"))
-        .css_classes(["title-2", "doctor-header-title"])
-        .halign(gtk4::Align::Start)
-        .wrap(true)
-        .build();
-
-    let subtitle_lbl = gtk4::Label::builder()
-        .label(tr(
-            "System health, configuration drift, and maintenance diagnostics",
-        ))
-        .css_classes(["dim-label", "caption", "doctor-header-subtitle"])
-        .halign(gtk4::Align::Start)
-        .wrap(true)
-        .wrap_mode(gtk4::pango::WrapMode::Word)
-        .build();
-
-    title_vbox.append(&title_lbl);
-    title_vbox.append(&subtitle_lbl);
+    summary_row.add_prefix(&summary_icon);
 
     let refresh_btn = gtk4::Button::builder()
         .icon_name("view-refresh-symbolic")
@@ -63,17 +43,11 @@ pub fn create_doctor_view(
         .css_classes(["flat", "circular"])
         .valign(gtk4::Align::Center)
         .build();
+    summary_row.add_suffix(&refresh_btn);
+    summary_group.add(&summary_row);
+    content_box.append(&summary_group);
 
-    header_box.append(&title_vbox);
-    header_box.append(&refresh_btn);
-    content_box.append(&header_box);
-
-    // Health Status Banner
-    let banner = adw::Banner::builder()
-        .title(tr("Scanning system health and configuration status…"))
-        .revealed(true)
-        .build();
-    content_box.append(&banner);
+    let banner = adw::Banner::builder().revealed(false).build();
 
     // Group 1: Configuration Drift (.pacnew & .pacsave)
     let pacnew_group = adw::PreferencesGroup::builder()
@@ -131,7 +105,7 @@ pub fn create_doctor_view(
     content_box.append(&lock_group);
 
     let clamp = adw::Clamp::builder()
-        .maximum_size(1080)
+        .maximum_size(960)
         .tightening_threshold(720)
         .vexpand(true)
         .build();
@@ -142,6 +116,8 @@ pub fn create_doctor_view(
     let run_diagnostics = {
         let store = store.clone();
         let banner = banner.clone();
+        let summary_row = summary_row.clone();
+        let summary_icon = summary_icon.clone();
         let pacnew_list = pacnew_list.clone();
         let orphan_list = orphan_list.clone();
         let cache_list = cache_list.clone();
@@ -153,6 +129,8 @@ pub fn create_doctor_view(
         Arc::new(move || {
             let s = store.clone();
             let b = banner.clone();
+            let sr = summary_row.clone();
+            let si = summary_icon.clone();
             let p_list = pacnew_list.clone();
             let o_list = orphan_list.clone();
             let c_list = cache_list.clone();
@@ -161,11 +139,27 @@ pub fn create_doctor_view(
             let root_w = root_widget.clone();
             let on_tx_c = on_tx.clone();
 
-            b.set_title(tr("Scanning system health and configuration status…"));
-            b.set_revealed(true);
+            sr.set_title(tr("Scanning system health…"));
+            sr.set_subtitle(tr("Checking .pacnew drift, orphans, cache, and database lock"));
+            si.set_icon_name(Some("emblem-system-symbolic"));
 
             glib::spawn_future_local(async move {
                 let report = s.run_doctor_diagnostics().await;
+                let issues = report.total_issues_count();
+                if issues == 0 {
+                    sr.set_title(tr("System is healthy"));
+                    sr.set_subtitle(tr("No .pacnew drift, stale locks, or orphaned packages detected"));
+                    si.set_icon_name(Some("object-select-symbolic"));
+                } else {
+                    sr.set_title(&format!(
+                        "{} {} {}",
+                        issues,
+                        tr("items requiring review"),
+                        ""
+                    ).trim());
+                    sr.set_subtitle(tr("Review the flagged sections below"));
+                    si.set_icon_name(Some("dialog-warning-symbolic"));
+                }
                 populate_doctor_view(
                     &report,
                     &s,
@@ -221,19 +215,8 @@ fn populate_doctor_view(
         lock_group,
         lock_list,
     } = widgets;
-    // 1. Update Banner
-    let issues = report.total_issues_count();
-    if issues == 0 {
-        banner.set_title(tr("System is healthy: No configuration drift, stale locks, or orphaned packages detected."));
-    } else {
-        banner.set_title(&format!(
-            "{} {} {}",
-            tr("Parch Doctor found"),
-            issues,
-            tr("items requiring review.")
-        ));
-    }
-    banner.set_revealed(true);
+    // 1. Keep banner hidden (summary is shown in the header card)
+    banner.set_revealed(false);
 
     // 2. Populate .pacnew List
     while let Some(child) = pacnew_list.first_child() {
@@ -285,7 +268,8 @@ fn populate_doctor_view(
 
         let clean_orphans_btn = gtk4::Button::builder()
             .label(tr("Remove All Orphans"))
-            .css_classes(["destructive-action", "doctor-action-btn"])
+            .tooltip_text(tr("Orphan removal is being wired to the unified privileged worker"))
+            .sensitive(false)
             .valign(gtk4::Align::Center)
             .build();
 

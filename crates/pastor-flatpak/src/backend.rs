@@ -19,6 +19,7 @@ use tokio::sync::mpsc::Sender;
 use crate::appstream::{AppstreamCatalog, AppstreamComponent};
 
 type InstalledCache = Arc<RwLock<Option<(std::time::Instant, HashMap<String, (String, String)>)>>>;
+type CuratedCache = Arc<RwLock<Option<(std::time::Instant, Vec<Package>)>>>;
 
 pub struct FlatpakBackend {
     name: &'static str,
@@ -27,6 +28,8 @@ pub struct FlatpakBackend {
     default_remote: String,
     remotes: Vec<String>,
     installed_cache: InstalledCache,
+    curated_cache: CuratedCache,
+    http_agent: ureq::Agent,
     active_cancellables: Arc<RwLock<HashMap<PackageId, Cancellable>>>,
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
 }
@@ -94,6 +97,11 @@ impl FlatpakBackend {
             remotes,
         );
 
+        let http_agent = ureq::AgentBuilder::new()
+            .try_proxy_from_env(true)
+            .timeout(std::time::Duration::from_secs(4))
+            .build();
+
         Ok(Self {
             name: "flatpak",
             user,
@@ -101,6 +109,8 @@ impl FlatpakBackend {
             default_remote,
             remotes,
             installed_cache: Arc::new(RwLock::new(None)),
+            curated_cache: Arc::new(RwLock::new(None)),
+            http_agent,
             active_cancellables: Arc::new(RwLock::new(HashMap::new())),
             refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
         })
@@ -300,6 +310,7 @@ impl FlatpakBackend {
         &self,
         app_id: &str,
         comp: Option<&AppstreamComponent>,
+        icons_dir: Option<&std::path::Path>,
         installed_version: Option<String>,
         origin: Option<String>,
     ) -> Package {
@@ -330,8 +341,7 @@ impl FlatpakBackend {
             changelog,
             dependencies,
         ) = if let Some(c) = comp {
-            let cat_icons = self.catalog.read().ok().and_then(|c| c.icons_dir.clone());
-            let icon = c.package_icon(cat_icons.as_deref());
+            let icon = c.package_icon(icons_dir);
             let ver = c
                 .releases
                 .first()
@@ -453,17 +463,18 @@ impl PackageBackend for FlatpakBackend {
         })?;
 
         let tokens: Vec<&str> = q.split_whitespace().collect();
-        let mut scored_results: Vec<(i32, Package)> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let icons_dir = catalog_guard.icons_dir.as_deref();
+        // Score lightweight references first; build full Package structs only for top 100.
+        let mut scored_candidates: Vec<(i32, &str, Option<&AppstreamComponent>)> = Vec::new();
+        let mut seen_ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
 
         for (id, comp) in &catalog_guard.components {
-            let id_lower = id.to_lowercase();
-            let name_lower = comp.name.to_lowercase();
-            let summary_lower = comp.summary.to_lowercase();
-
             let score = if q.is_empty() {
                 1
             } else {
+                let id_lower = id.to_lowercase();
+                let name_lower = comp.name.to_lowercase();
+                let summary_lower = comp.summary.to_lowercase();
                 let mut s = 0;
                 if id_lower == q || name_lower == q {
                     s += 1000;
@@ -502,26 +513,24 @@ impl PackageBackend for FlatpakBackend {
             };
 
             if score > 0 {
-                let installed_info = installed_map.get(id);
-                let installed_ver = installed_info.map(|(v, _)| v.clone());
-                let origin = installed_info.map(|(_, o)| o.clone());
-
-                let pkg = self.build_package(id, Some(comp), installed_ver, origin);
-                let dedupe_key = pkg.id.name.clone();
-                if seen.insert(dedupe_key) {
-                    scored_results.push((score, pkg));
+                let effective_id = comp
+                    .flatpak_id
+                    .as_deref()
+                    .unwrap_or_else(|| id.strip_suffix(".desktop").unwrap_or(id));
+                if seen_ids.insert(effective_id) {
+                    scored_candidates.push((score, id.as_str(), Some(comp)));
                 }
 
-                if q.is_empty() && scored_results.len() >= 60 {
+                if q.is_empty() && scored_candidates.len() >= 60 {
                     break;
                 }
             }
         }
 
         // Include any installed flatpaks that might not be in the AppStream catalog
-        for (inst_id, (inst_ver, origin)) in &installed_map {
+        for inst_id in installed_map.keys() {
             let clean_id = inst_id.strip_suffix(".desktop").unwrap_or(inst_id);
-            if !seen.contains(inst_id) && !seen.contains(clean_id) {
+            if !seen_ids.contains(inst_id.as_str()) && !seen_ids.contains(clean_id) {
                 let inst_lower = inst_id.to_lowercase();
                 let score = if q.is_empty() {
                     1
@@ -537,26 +546,24 @@ impl PackageBackend for FlatpakBackend {
                     0
                 };
 
-                if score > 0 {
-                    let pkg = self.build_package(
-                        inst_id,
-                        None,
-                        Some(inst_ver.clone()),
-                        Some(origin.clone()),
-                    );
-                    if seen.insert(pkg.id.name.clone()) {
-                        scored_results.push((score, pkg));
-                    }
+                if score > 0 && seen_ids.insert(clean_id) {
+                    scored_candidates.push((score, inst_id.as_str(), None));
                 }
             }
         }
 
-        scored_results.sort_by_key(|a| std::cmp::Reverse(a.0));
-        let mut results: Vec<Package> = Vec::new();
+        scored_candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
+        scored_candidates.truncate(100);
+
+        let mut results: Vec<Package> = Vec::with_capacity(scored_candidates.len());
         let mut final_seen = std::collections::HashSet::new();
-        for (_, p) in scored_results {
-            if final_seen.insert(p.id.name.clone()) {
-                results.push(p);
+        for (_, id, comp_opt) in scored_candidates {
+            let installed_info = installed_map.get(id);
+            let installed_ver = installed_info.map(|(v, _)| v.clone());
+            let origin = installed_info.map(|(_, o)| o.clone());
+            let pkg = self.build_package(id, comp_opt, icons_dir, installed_ver, origin);
+            if final_seen.insert(pkg.id.name.clone()) {
+                results.push(pkg);
             }
         }
         Ok(results)
@@ -574,6 +581,7 @@ impl PackageBackend for FlatpakBackend {
             message: "Failed to read AppStream catalog lock".to_string(),
         })?;
 
+        let icons_dir = catalog_guard.icons_dir.as_deref();
         let mut results = Vec::new();
         match category {
             PackageCategory::Featured => {
@@ -604,7 +612,7 @@ impl PackageBackend for FlatpakBackend {
                         let installed_info = installed_map.get(id);
                         let installed_ver = installed_info.map(|(v, _)| v.clone());
                         let origin = installed_info.map(|(_, o)| o.clone());
-                        let pkg = self.build_package(id, Some(comp), installed_ver, origin);
+                        let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
                         if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
                             results.push(pkg);
                         }
@@ -616,7 +624,7 @@ impl PackageBackend for FlatpakBackend {
                             let installed_info = installed_map.get(id);
                             let installed_ver = installed_info.map(|(v, _)| v.clone());
                             let origin = installed_info.map(|(_, o)| o.clone());
-                            let pkg = self.build_package(id, Some(comp), installed_ver, origin);
+                            let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
                             if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
                                 results.push(pkg);
                             }
@@ -651,7 +659,7 @@ impl PackageBackend for FlatpakBackend {
                         let installed_info = installed_map.get(id);
                         let installed_ver = installed_info.map(|(v, _)| v.clone());
                         let origin = installed_info.map(|(_, o)| o.clone());
-                        let pkg = self.build_package(id, Some(comp), installed_ver, origin);
+                        let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
                         if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
                             results.push(pkg);
                         }
@@ -665,7 +673,7 @@ impl PackageBackend for FlatpakBackend {
                             let installed_info = installed_map.get(id);
                             let installed_ver = installed_info.map(|(v, _)| v.clone());
                             let origin = installed_info.map(|(_, o)| o.clone());
-                            let pkg = self.build_package(id, Some(comp), installed_ver, origin);
+                            let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
                             if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
                                 results.push(pkg);
                             }
@@ -683,7 +691,7 @@ impl PackageBackend for FlatpakBackend {
                         let installed_ver = installed_info.map(|(v, _)| v.clone());
                         let origin = installed_info.map(|(_, o)| o.clone());
 
-                        let pkg = self.build_package(id, Some(comp), installed_ver, origin);
+                        let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
                         if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
                             results.push(pkg);
                         }
@@ -700,8 +708,17 @@ impl PackageBackend for FlatpakBackend {
     }
 
     async fn curated_picks(&self) -> Result<Vec<Package>, PastorError> {
+        // Return cached picks for 6 hours to avoid redundant Flathub API calls on Explore reopen
+        if let Ok(guard) = self.curated_cache.read()
+            && let Some((instant, ref cached)) = *guard
+            && instant.elapsed() < std::time::Duration::from_secs(6 * 3600)
+        {
+            return Ok(cached.clone());
+        }
+
         self.ensure_catalog().await;
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let agent = self.http_agent.clone();
 
         let app_ids = tokio::task::spawn_blocking(move || {
             let mut ids = Vec::new();
@@ -711,9 +728,7 @@ impl PackageBackend for FlatpakBackend {
                 "https://flathub.org/api/v2/app-picks/app-of-the-day/{}",
                 today
             );
-            if let Ok(resp) = ureq::get(&url_day)
-                .timeout(std::time::Duration::from_secs(4))
-                .call()
+            if let Ok(resp) = agent.get(&url_day).call()
                 && let Ok(json) = resp.into_json::<serde_json::Value>()
                 && let Some(app_id) = json.get("app_id").and_then(|v| v.as_str())
             {
@@ -725,9 +740,7 @@ impl PackageBackend for FlatpakBackend {
                 "https://flathub.org/api/v2/app-picks/apps-of-the-week/{}",
                 today
             );
-            if let Ok(resp) = ureq::get(&url_week)
-                .timeout(std::time::Duration::from_secs(4))
-                .call()
+            if let Ok(resp) = agent.get(&url_week).call()
                 && let Ok(json) = resp.into_json::<serde_json::Value>()
                 && let Some(apps) = json.get("apps").and_then(|v| v.as_array())
             {
@@ -745,9 +758,7 @@ impl PackageBackend for FlatpakBackend {
                 "https://flathub.org/api/v2/app-picks/curated-app-selections/{}",
                 today
             );
-            if let Ok(resp) = ureq::get(&url_curated)
-                .timeout(std::time::Duration::from_secs(4))
-                .call()
+            if let Ok(resp) = agent.get(&url_curated).call()
                 && let Ok(json) = resp.into_json::<serde_json::Value>()
                 && let Some(selections) = json.get("selections").and_then(|v| v.as_array())
             {
@@ -775,6 +786,7 @@ impl PackageBackend for FlatpakBackend {
             backend: "flatpak".into(),
             message: "Failed to read AppStream catalog lock".to_string(),
         })?;
+        let icons_dir = catalog_guard.icons_dir.as_deref();
 
         let mut packages = Vec::new();
         for id in &app_ids {
@@ -783,7 +795,7 @@ impl PackageBackend for FlatpakBackend {
                 let installed_ver = installed_info.map(|(v, _)| v.clone());
                 let origin = installed_info.map(|(_, o)| o.clone());
 
-                let pkg = self.build_package(id, Some(comp), installed_ver, origin);
+                let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
                 packages.push(pkg);
             }
         }
@@ -806,10 +818,16 @@ impl PackageBackend for FlatpakBackend {
                     let installed_ver = installed_info.map(|(v, _)| v.clone());
                     let origin = installed_info.map(|(_, o)| o.clone());
 
-                    let pkg = self.build_package(id, Some(comp), installed_ver, origin);
+                    let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
                     packages.push(pkg);
                 }
             }
+        }
+
+        if !packages.is_empty()
+            && let Ok(mut guard) = self.curated_cache.write()
+        {
+            *guard = Some((std::time::Instant::now(), packages.clone()));
         }
 
         Ok(packages)
@@ -838,7 +856,13 @@ impl PackageBackend for FlatpakBackend {
         })?;
 
         let comp = catalog_guard.get_component(&id.name);
-        let pkg = self.build_package(&id.name, comp, installed_ver, Some(remote.clone()));
+        let pkg = self.build_package(
+            &id.name,
+            comp,
+            catalog_guard.icons_dir.as_deref(),
+            installed_ver,
+            Some(remote.clone()),
+        );
         Ok(Some(pkg))
     }
 
@@ -862,7 +886,13 @@ impl PackageBackend for FlatpakBackend {
             let installed_info = installed_map.get(&id.name);
             let installed_ver = installed_info.map(|(v, _)| v.clone());
             let comp = catalog_guard.get_component(&id.name);
-            pkgs.push(self.build_package(&id.name, comp, installed_ver, Some(remote.clone())));
+            pkgs.push(self.build_package(
+                &id.name,
+                comp,
+                catalog_guard.icons_dir.as_deref(),
+                installed_ver,
+                Some(remote.clone()),
+            ));
         }
         Ok(pkgs)
     }
@@ -970,7 +1000,13 @@ impl PackageBackend for FlatpakBackend {
                 packages.push(pkg);
             } else {
                 let comp = catalog_guard.get_component(&name);
-                let pkg = self.build_package(&name, comp, Some(ver), Some(origin));
+                let pkg = self.build_package(
+                    &name,
+                    comp,
+                    catalog_guard.icons_dir.as_deref(),
+                    Some(ver),
+                    Some(origin),
+                );
                 if seen.insert(pkg.id.name.clone()) {
                     packages.push(pkg);
                 }
