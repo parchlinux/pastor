@@ -251,14 +251,13 @@
 - [x] رفع دو باگ AppImage بخش ۲.۴ در `crates/pastor-core/src/appimage/manage.rs` (اعتبارسنجی دقیق تشخیص AppImage تا Android Studio و ابزارهای مشابه اشتباه گرفته نشوند + پاک‌سازی کامل فایل‌های `.desktop` مرتبط هنگام حذف).
 
 ### فاز ۲: یکدست‌سازی UI/UX، بازآرایی ناوبری و ماژولارسازی
-- [ ] ساخت ساختار ثابت صفحه (Clamp واحد، حذف تیترهای تکراری داخل بدنه، الگوی واحد Loading/Empty/Error).
-- [ ] حذف `SearchEntry` تکراری داخل `package_list_view.rs` و حفظ یک جستجوی سراسری.
-- [ ] تغییر پیش‌فرض جستجوی اصلی به `store.search` (بدون تکرار و تمیزتر) و نمایش همهٔ بسته‌ها/کتابخانه‌ها فقط با فیلتر «همه».
-- [ ] بازآرایی `sidebar.rs` (Explore، Installed، Updates، Hardware، System Tools، Categories) و ساخت صفحهٔ هاب `System Tools` با `AdwNavigationView` برای ابزارهای فرعی.
-- [ ] بازطراحی `doctor_view.rs` به صورت خلاصهٔ وضعیت + ۴ ردیف فشرده با زیرصفحه برای جزئیات.
-- [ ] پاک‌سازی `styles.rs` (حذف گرادینت بنفش بنر، badgeهای رنگارنگ و شلوغی دکمه‌های `pill` روی همه ردیف‌ها؛ نگه‌داشتن رنگ/تگ ملایم فقط برای AUR و آپدیت).
-- [ ] بارگذاری تدریجی بخش‌های `explore_view.rs`.
-- [ ] شکستن فایل‌های بسیار بزرگ که در طول فازهای ۱ تا ۳ لمس می‌شوند به ماژول‌های کوچک و تک‌مسئولیتی (بخش ۸).
+- [x] ساخت ساختار ثابت صفحه (`adw::Clamp(960)` یکسان روی `Explore`، `Updates`، `PackageListView` و `Parch Doctor` + حذف تیتر تکراری داخل `Parch Doctor`).
+- [x] حذف `SearchEntry` تکراری داخل `package_list_view.rs` و حفظ یک جستجوی سراسری در سایدبار.
+- [x] تغییر پیش‌فرض جستجوی اصلی به `store.search` (انجام‌شده در فاز ۱).
+- [x] بازآرایی `sidebar.rs` (Explore، Installed، Updates، System Tools، Categories) و ساخت صفحهٔ هاب ماژولار [system_tools_view.rs](crates/pastor-ui/src/views/system_tools_view.rs) برای تمام ابزارهای فرعی.
+- [x] بازطراحی `doctor_view.rs` (حذف تیتر تکراری و `Banner`، خلاصهٔ وضعیت واحد + دکمه Refresh یکپارچه، و غیرفعال‌سازی صادقانه دکمهٔ `Remove All Orphans` که قبلاً اشتباهاً `refresh_databases()` صدا می‌زد).
+- [x] پاک‌سازی `styles.rs` (حذف گرادینت بنفش بنر، تبدیل badgeهای رنگارنگ حاشیه‌دار به برچسب‌های خنثی و ملایم با رنگ فقط برای AUR و آپدیت، و حذف دکمه‌های `pill` پررنگ از ردیف‌ها).
+- [ ] بارگذاری تدریجی بخش‌های `explore_view.rs` و تکمیل تفکیک فایل‌های بسیار بزرگ (`store/lib.rs`، `window/mod.rs`، `flatpak/backend.rs`، `doctor_view.rs`).
 
 ### فاز ۳: پیاده‌سازی نیتیو `parchprobe`، `crates/pastor-drivers` و `drivers_view.rs`
 - [ ] ایجاد `crates/pastor-drivers` و انتقال منطق `parch-dm-core` بدون وابستگی GTK.

@@ -10,6 +10,7 @@ pub mod package_list_view;
 pub mod package_row;
 pub mod settings_view;
 pub mod snapshots_view;
+pub mod system_tools_view;
 pub mod transaction_bar;
 pub mod updates_view;
 

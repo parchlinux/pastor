@@ -300,6 +300,7 @@ impl MainWindow {
                         "deb" => (pastor_core::tr("Deb Installer").to_string(), "".to_string()),
                         "appimage" => (pastor_core::tr("AppImages").to_string(), "".to_string()),
                         "bulk" => (pastor_core::tr("Bulk Install").to_string(), "".to_string()),
+                        "tools" => (pastor_core::tr("System Tools").to_string(), "".to_string()),
                         _ => (prev.clone(), "".to_string()),
                     };
                     *cur_t.borrow_mut() = t;
@@ -403,6 +404,11 @@ impl MainWindow {
                         || name == "snapshots"
                         || name == "downgrade"
                         || name == "settings"
+                        || (cur == "tools"
+                            && (name == "doctor"
+                                || name == "deb"
+                                || name == "appimage"
+                                || name == "bulk"))
                     {
                         history_rc.borrow_mut().push(cur);
                         back_btn.set_visible(true);
@@ -410,6 +416,7 @@ impl MainWindow {
                         || name == "installed"
                         || name == "updates"
                         || name == "immutable"
+                        || name == "tools"
                         || name == "doctor"
                         || name == "deb"
                         || name == "appimage"
@@ -431,6 +438,7 @@ impl MainWindow {
                     "deb" => (pastor_core::tr("Deb Installer"), ""),
                     "appimage" => (pastor_core::tr("AppImages"), ""),
                     "bulk" => (pastor_core::tr("Bulk Install"), ""),
+                    "tools" => (pastor_core::tr("System Tools"), ""),
                     _ => (name, ""),
                 };
                 *cur_t.borrow_mut() = t.to_string();
@@ -938,34 +946,52 @@ impl MainWindow {
                 }
                 nav_list_for_sys.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list_for_sys.select_row(Option::<&gtk4::ListBoxRow>::None);
-                match row.index() {
-                    0 => {
-                        let s = store.clone();
-                        let go_back_c = go_back_sys.clone();
-                        let on_tx_c = on_tx.clone();
-                        let doc_view = crate::views::create_doctor_view(
-                            s,
-                            move || {
-                                go_back_c();
-                            },
-                            on_tx_c,
-                        );
-                        nav("doctor", Some(doc_view));
-                    }
-                    1 => {
-                        app_handle_sys.activate_action("snapshots", None);
-                    }
-                    2 => {
-                        nav("deb", Some(deb_handle_sys.root.clone().upcast()));
-                    }
-                    3 => {
-                        appimage_handle_sys.refresh_list();
-                        nav("appimage", Some(appimage_handle_sys.root.clone().upcast()));
-                    }
-                    4 => {
-                        nav("bulk", Some(bulk_handle_sys.root.clone().upcast()));
-                    }
-                    _ => {}
+                if row.index() == 0 {
+                    let s = store.clone();
+                    let go_back_c = go_back_sys.clone();
+                    let on_tx_c = on_tx.clone();
+                    let nav_doc = nav.clone();
+                    let app_snap = app_handle_sys.clone();
+                    let app_down = app_handle_sys.clone();
+                    let nav_deb = nav.clone();
+                    let deb_h = deb_handle_sys.clone();
+                    let nav_app = nav.clone();
+                    let app_h = appimage_handle_sys.clone();
+                    let nav_bulk = nav.clone();
+                    let bulk_h = bulk_handle_sys.clone();
+
+                    let tools_view = crate::views::system_tools_view::create_system_tools_view(
+                        crate::views::system_tools_view::SystemToolsActions {
+                            on_doctor: Rc::new(move || {
+                                let doc_view = crate::views::create_doctor_view(
+                                    s.clone(),
+                                    {
+                                        let gb = go_back_c.clone();
+                                        move || gb()
+                                    },
+                                    on_tx_c.clone(),
+                                );
+                                nav_doc("doctor", Some(doc_view));
+                            }),
+                            on_snapshots: Rc::new(move || {
+                                app_snap.activate_action("snapshots", None);
+                            }),
+                            on_downgrade: Rc::new(move || {
+                                app_down.activate_action("downgrade", None);
+                            }),
+                            on_deb: Rc::new(move || {
+                                nav_deb("deb", Some(deb_h.root.clone().upcast()));
+                            }),
+                            on_appimages: Rc::new(move || {
+                                app_h.refresh_list();
+                                nav_app("appimage", Some(app_h.root.clone().upcast()));
+                            }),
+                            on_bulk: Rc::new(move || {
+                                nav_bulk("bulk", Some(bulk_h.root.clone().upcast()));
+                            }),
+                        },
+                    );
+                    nav("tools", Some(tools_view));
                 }
             });
         }
@@ -979,7 +1005,7 @@ impl MainWindow {
             Rc::new(move |specs: Vec<pastor_core::BulkPackageSpec>| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(4) {
+                if let Some(row) = sys_list.row_at_index(0) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("bulk", Some(bulk_handle.root.clone().upcast()));
@@ -996,7 +1022,7 @@ impl MainWindow {
             Rc::new(move |path: std::path::PathBuf| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(2) {
+                if let Some(row) = sys_list.row_at_index(0) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("deb", Some(deb_handle.root.clone().upcast()));
@@ -1013,7 +1039,7 @@ impl MainWindow {
             Rc::new(move |path: std::path::PathBuf| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(3) {
+                if let Some(row) = sys_list.row_at_index(0) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("appimage", Some(app_handle_v.root.clone().upcast()));

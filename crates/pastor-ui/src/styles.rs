@@ -1,92 +1,46 @@
 pub const APP_CSS: &str = r#"
 /* Parch Store Custom Styling */
 
-.parch-badge-world {
-    background-color: alpha(@blue_3, 0.2);
-    color: @blue_3;
-    border: 1px solid alpha(@blue_3, 0.4);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: bold;
-    font-size: 0.82rem;
-}
-
-.parch-badge-void {
-    background-color: alpha(@orange_3, 0.2);
-    color: @orange_3;
-    border: 1px solid alpha(@orange_3, 0.4);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: bold;
-    font-size: 0.82rem;
-}
-
-.parch-badge-arch {
-    background-color: alpha(@blue_4, 0.15);
-    color: @blue_4;
-    border: 1px solid alpha(@blue_4, 0.3);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: 600;
-    font-size: 0.82rem;
+/* Subtle neutral source labels; warning tint reserved for AUR and Updates */
+.parch-badge-world,
+.parch-badge-void,
+.parch-badge-arch,
+.parch-badge-flatpak,
+.parch-badge-bootc,
+.parch-badge-waydroid {
+    background-color: alpha(@window_fg_color, 0.08);
+    color: alpha(@window_fg_color, 0.78);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-weight: 500;
+    font-size: 0.76rem;
 }
 
 .parch-badge-aur {
-    background-color: alpha(@purple_3, 0.18);
-    color: @purple_3;
-    border: 1px solid alpha(@purple_3, 0.35);
-    border-radius: 9999px;
-    padding: 3px 10px;
+    background-color: alpha(@orange_3, 0.14);
+    color: @orange_4;
+    border-radius: 6px;
+    padding: 2px 7px;
     font-weight: 600;
-    font-size: 0.82rem;
-}
-
-.parch-badge-flatpak {
-    background-color: alpha(@accent_color, 0.15);
-    color: @accent_color;
-    border: 1px solid alpha(@accent_color, 0.3);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: 600;
-    font-size: 0.82rem;
-}
-
-.parch-badge-bootc {
-    background-color: alpha(@green_3, 0.18);
-    color: @green_3;
-    border: 1px solid alpha(@green_3, 0.35);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: bold;
-    font-size: 0.82rem;
-}
-
-.parch-badge-waydroid {
-    background-color: alpha(@green_4, 0.15);
-    color: @green_4;
-    border: 1px solid alpha(@green_4, 0.3);
-    border-radius: 9999px;
-    padding: 3px 10px;
-    font-weight: 600;
-    font-size: 0.82rem;
+    font-size: 0.76rem;
 }
 
 .parch-badge-update {
-    background-color: alpha(@orange_3, 0.18);
-    color: @orange_3;
-    border: 1px solid alpha(@orange_3, 0.4);
-    border-radius: 9999px;
-    padding: 2px 9px;
+    background-color: alpha(@accent_color, 0.14);
+    color: @accent_color;
+    border-radius: 6px;
+    padding: 2px 7px;
     font-weight: 600;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
 }
 
 .hero-banner {
-    background: linear-gradient(135deg, alpha(@accent_color, 0.85) 0%, alpha(@purple_3, 0.85) 100%);
-    color: white;
+    background-color: @card_bg_color;
+    color: @window_fg_color;
+    border: 1px solid alpha(@borders, 0.65);
     border-radius: 12px;
-    padding: 24px;
-    margin: 12px 18px;
+    padding: 20px;
+    margin: 8px 16px;
 }
 
 .featured-card {

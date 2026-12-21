@@ -85,8 +85,6 @@ fn apply_action_state(abtn: &gtk4::Button, qu: &gtk4::Button, state: PackageStat
             abtn.set_label(pastor_core::tr("Uninstall"));
             abtn.set_icon_name("user-trash-symbolic");
             abtn.set_tooltip_text(Some(pastor_core::tr("Quick uninstall")));
-            abtn.add_css_class("destructive-action");
-            abtn.add_css_class("pill");
             abtn.set_sensitive(true);
             qu.set_visible(false);
         }
@@ -95,7 +93,6 @@ fn apply_action_state(abtn: &gtk4::Button, qu: &gtk4::Button, state: PackageStat
             abtn.set_icon_name("folder-download-symbolic");
             abtn.set_tooltip_text(None);
             abtn.add_css_class("suggested-action");
-            abtn.add_css_class("pill");
             abtn.set_sensitive(true);
             qu.set_visible(false);
         }
@@ -234,20 +231,16 @@ impl PackageRowWidgets {
             PackageState::NotInstalled => {
                 action_btn.set_label(pastor_core::tr("Install"));
                 action_btn.add_css_class("suggested-action");
-                action_btn.add_css_class("pill");
             }
             PackageState::Installed => {
                 action_btn.set_label(pastor_core::tr("Uninstall"));
                 action_btn.set_icon_name("user-trash-symbolic");
                 action_btn.set_tooltip_text(Some(pastor_core::tr("Quick uninstall")));
-                action_btn.add_css_class("destructive-action");
-                action_btn.add_css_class("pill");
             }
             PackageState::UpdateAvailable => {
                 action_btn.set_label(pastor_core::tr("Update"));
                 action_btn.set_icon_name(&crate::icons::update_icon());
                 action_btn.add_css_class("suggested-action");
-                action_btn.add_css_class("pill");
             }
             PackageState::Processing => {
                 action_btn.set_label(pastor_core::tr("Processing…"));

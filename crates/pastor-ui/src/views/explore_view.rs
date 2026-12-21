@@ -206,7 +206,12 @@ pub fn create_explore_view(
         on_category_select.clone(),
     ));
 
-    scrolled.set_child(Some(&content_box));
+    let clamp = adw::Clamp::builder()
+        .maximum_size(960)
+        .tightening_threshold(720)
+        .build();
+    clamp.set_child(Some(&content_box));
+    scrolled.set_child(Some(&clamp));
     scrolled.upcast()
 }
 
