@@ -363,7 +363,7 @@ fn create_banner_card(
         .build();
 
     let eyebrow_lbl = gtk4::Label::builder()
-        .label("SPOTLIGHT PICK")
+        .label(pastor_core::tr("SPOTLIGHT PICK"))
         .css_classes(["cascade-eyebrow"])
         .halign(gtk4::Align::Start)
         .build();
@@ -442,9 +442,9 @@ fn create_banner_card(
 
     let action_btn = gtk4::Button::builder()
         .label(if pkg.is_installed() {
-            "Open"
+            pastor_core::tr("Open")
         } else {
-            "Install"
+            pastor_core::tr("Install")
         })
         .css_classes(["suggested-action", "cascade-get-btn"])
         .valign(gtk4::Align::Center)
