@@ -16,7 +16,7 @@ StartupNotify=true
 StartupWMClass=com.parchlinux.pastor
 Keywords=pastor;store;software;package;packages;app;application;apps;install;update;updates;upgrade;download;manager;center;repo;repository;parch;pacman;flatpak;aur;marketplace;programs;discover;
 Keywords[fa]=فروشگاه;نرم‌افزار;بسته;برنامه;نصب;به‌روزرسانی;آپدیت;دانلود;مدیر;مخزن;پارچ;پک‌من;فلت‌پک;برنامه‌ها;
-Actions=Updates;CheckUpdates;
+Actions=Updates;CheckUpdates;Hardware;
 
 [Desktop Action Updates]
 Name=Updates
@@ -27,3 +27,8 @@ Exec=pastor --updates
 Name=Check for Updates
 Name[fa]=بررسی به‌روزرسانی‌ها
 Exec=pastor --check-updates
+
+[Desktop Action Hardware]
+Name=Hardware & Drivers
+Name[fa]=سخت‌افزار و درایورها
+Exec=pastor pastor://hardware

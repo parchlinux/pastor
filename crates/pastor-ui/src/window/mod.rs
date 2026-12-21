@@ -31,6 +31,7 @@ pub struct MainWindow {
     window: adw::ApplicationWindow,
     show_updates_fn: Rc<dyn Fn()>,
     show_explore_fn: Rc<dyn Fn()>,
+    show_hardware_fn: Rc<dyn Fn()>,
     show_installed_fn: Rc<dyn Fn()>,
     show_settings_fn: Rc<dyn Fn()>,
     show_snapshots_fn: Rc<dyn Fn()>,
@@ -1166,10 +1167,29 @@ impl MainWindow {
             });
         }
 
+        let show_hardware_fn: Rc<dyn Fn()> = {
+            let nav = navigate_to_view.clone();
+            let store = store_rc.clone();
+            let on_tx = on_tx_start.clone();
+            let nav_list = sidebar.nav_list.clone();
+            let cat_list = sidebar.cat_list.clone();
+            let sys_list = sidebar.system_list.clone();
+            Rc::new(move || {
+                nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
+                cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
+                if let Some(row) = sys_list.row_at_index(0) {
+                    sys_list.select_row(Some(&row));
+                }
+                let view = crate::views::drivers::create_drivers_view(store.clone(), on_tx.clone());
+                nav("hardware", Some(view));
+            })
+        };
+
         Self {
             window,
             show_updates_fn: show_updates_impl,
             show_explore_fn: show_explore_impl,
+            show_hardware_fn,
             show_installed_fn: show_installed_impl,
             show_settings_fn,
             show_snapshots_fn,
@@ -1189,6 +1209,11 @@ impl MainWindow {
     pub fn show_explore(&self) {
         self.window.present();
         (self.show_explore_fn)();
+    }
+
+    pub fn show_hardware(&self) {
+        self.window.present();
+        (self.show_hardware_fn)();
     }
 
     pub fn show_installed(&self) {
@@ -1264,8 +1289,12 @@ impl MainWindow {
             }
         }
         match crate::uri_handler::parse_uri(uri) {
-            Some(crate::uri_handler::PastorRoute::Install(pkg)) => {
+            Some(crate::uri_handler::PastorRoute::Install(pkg))
+            | Some(crate::uri_handler::PastorRoute::Uninstall(pkg)) => {
                 self.open_package(&pkg);
+            }
+            Some(crate::uri_handler::PastorRoute::Hardware) => {
+                self.show_hardware();
             }
             Some(crate::uri_handler::PastorRoute::Details(pkg)) => {
                 self.open_package(&pkg);

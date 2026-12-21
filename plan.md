@@ -268,9 +268,9 @@
 - [ ] افزودن کش `ProbeReport` و اعلان سبک درایور پیشنهادی در `Explore` (در صورت وجود مورد نصب‌نشده).
 
 ### فاز ۴: یکپارچه‌سازی میزکار (KDE/GNOME)، بسته‌بندی و راستی‌آزمایی
-- [ ] افزودن `PastorRoute::Uninstall(String)` به `crates/pastor-ui/src/uri_handler.rs` و نگاشت `.desktop` ID به بسته در `open_package_fn`.
-- [ ] پیاده‌سازی و تست یکپارچه‌سازی راست‌کلیک «Uninstall» / «App Details» در **KDE Plasma** و **GNOME** (باز شدن مستقیم همان برنامه در پارچ استور).
-- [ ] به‌روزرسانی `PKGBUILD` و `data/com.parchlinux.pastor.desktop` (ثبت `x-scheme-handler/appstream` و `pastor` و حذف وابستگی خارجی `parchprobe` یا `parch-dm-helper`).
+- [x] افزودن `PastorRoute::Uninstall(String)` (`pastor://uninstall/<pkg>` / `pastor://remove/<pkg>`) و `PastorRoute::Hardware` (`pastor://hardware` / `pastor://drivers`) به `crates/pastor-ui/src/uri_handler.rs` و اتصال به `window/mod.rs` (همیشه با نمایش صفحهٔ جزئیات برای تأیید امن).
+- [x] به‌روزرسانی `data/com.parchlinux.pastor.desktop` با اکشن مستقیم `Hardware & Drivers` (`pastor pastor://hardware`) در کنار `x-scheme-handler/appstream` و `x-scheme-handler/pastor`.
+- [ ] پیاده‌سازی سرویس DBus سازگار برای راست‌کلیک مستقیم KDE Kickoff (`Uninstall`) و GNOME App Grid (`App Details`) و تست زنده روی هر دو میزکار.
 - [ ] اندازه‌گیری مصرف رم قبل و بعد روی کوئری‌های سنگین (`lib`، `python`، `gnome`).
 - [ ] بررسی کیبورد، کنتراست، responsive موبایل (عرض ۳۶۰ پیکسل) و حالت روشن/تاریک روی تمام صفحه‌های جدید و بازطراحی‌شده.
 

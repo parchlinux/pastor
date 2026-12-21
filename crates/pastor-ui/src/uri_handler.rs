@@ -7,6 +7,8 @@
 pub enum PastorRoute {
     /// Open package details and review screen for installation
     Install(String),
+    /// Open package details screen so the user can review and confirm removal
+    Uninstall(String),
     /// Open package details screen
     Details(String),
     /// Search for packages matching query
@@ -17,6 +19,8 @@ pub enum PastorRoute {
     Installed,
     /// Navigate to Explore store view
     Explore,
+    /// Navigate to Hardware & Drivers view
+    Hardware,
     /// Navigate to Settings and repository configuration
     Settings,
     /// Navigate to Btrfs Snapshots view
@@ -90,6 +94,16 @@ pub fn parse_uri(raw_uri: &str) -> Option<PastorRoute> {
                 None
             }
         }
+        "uninstall" | "remove" => {
+            let target = path_segments.get(1).copied().unwrap_or("");
+            let decoded = url_decode(target);
+            let clean = clean_package_name(&decoded);
+            if is_valid_identifier(&clean) {
+                Some(PastorRoute::Uninstall(clean))
+            } else {
+                None
+            }
+        }
         "details" | "show" => {
             let target = path_segments.get(1).copied().unwrap_or("");
             let decoded = url_decode(target);
@@ -118,6 +132,7 @@ pub fn parse_uri(raw_uri: &str) -> Option<PastorRoute> {
         "updates" => Some(PastorRoute::Updates),
         "installed" => Some(PastorRoute::Installed),
         "explore" => Some(PastorRoute::Explore),
+        "hardware" | "drivers" => Some(PastorRoute::Hardware),
         "settings" => Some(PastorRoute::Settings),
         "snapshots" => Some(PastorRoute::Snapshots),
         "downgrade" => Some(PastorRoute::Downgrade),
@@ -238,6 +253,16 @@ fn parse_apps_web_uri(rest: &str) -> Option<PastorRoute> {
                 None
             }
         }
+        "uninstall" | "remove" => {
+            let target = path_segments.get(1).copied().unwrap_or("");
+            let decoded = url_decode(target);
+            let clean = clean_package_name(&decoded);
+            if is_valid_identifier(&clean) {
+                Some(PastorRoute::Uninstall(clean))
+            } else {
+                None
+            }
+        }
         "search" => {
             let query = if let Some(q_param) = query_part.and_then(extract_search_param) {
                 url_decode(&q_param)
@@ -256,6 +281,7 @@ fn parse_apps_web_uri(rest: &str) -> Option<PastorRoute> {
         "updates" => Some(PastorRoute::Updates),
         "installed" => Some(PastorRoute::Installed),
         "explore" => Some(PastorRoute::Explore),
+        "hardware" | "drivers" => Some(PastorRoute::Hardware),
         "settings" => Some(PastorRoute::Settings),
         "snapshots" => Some(PastorRoute::Snapshots),
         "downgrade" => Some(PastorRoute::Downgrade),
@@ -381,6 +407,20 @@ mod tests {
             parse_uri("appstream:vlc.desktop"),
             Some(PastorRoute::Details("vlc".to_string()))
         );
+    }
+
+    #[test]
+    fn test_parse_uninstall_and_hardware_routes() {
+        assert_eq!(
+            parse_uri("pastor://uninstall/firefox"),
+            Some(PastorRoute::Uninstall("firefox".to_string()))
+        );
+        assert_eq!(
+            parse_uri("pastor://remove/org.mozilla.firefox.desktop"),
+            Some(PastorRoute::Uninstall("org.mozilla.firefox".to_string()))
+        );
+        assert_eq!(parse_uri("pastor://hardware"), Some(PastorRoute::Hardware));
+        assert_eq!(parse_uri("pastor://drivers"), Some(PastorRoute::Hardware));
     }
 
     #[test]
