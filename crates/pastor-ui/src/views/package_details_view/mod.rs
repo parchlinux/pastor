@@ -1,5 +1,4 @@
 pub mod actions;
-pub mod header;
 pub mod info_rows;
 pub mod screenshots;
 pub mod share;
@@ -76,14 +75,14 @@ fn stat_cell(label: &str, value: &str) -> gtk4::Box {
         .label(label)
         .css_classes(["store-stat-label"])
         .halign(gtk4::Align::Center)
-        .ellipsize(gtk4::pango::EllipsizeMode::End)
         .build();
 
     let val = gtk4::Label::builder()
         .label(value)
         .css_classes(["store-stat-value"])
         .halign(gtk4::Align::Center)
-        .ellipsize(gtk4::pango::EllipsizeMode::End)
+        .wrap(true)
+        .justify(gtk4::Justification::Center)
         .build();
 
     cell.append(&lbl);
@@ -161,7 +160,7 @@ pub fn create_package_details_view(
         .valign(gtk4::Align::Center)
         .halign(gtk4::Align::Center)
         .build();
-    let icon_img = build_app_icon(&pkg, 96);
+    let icon_img = build_app_icon(&pkg, crate::icons::ICON_SIZE_XL);
     icon_frame.append(&icon_img);
     hero_row.append(&icon_frame);
 
@@ -224,19 +223,25 @@ pub fn create_package_details_view(
 
     let stats_strip = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
-        .homogeneous(true)
-        .spacing(4)
+        .homogeneous(false)
+        .spacing(8)
         .build();
+
+    let v_sep = || {
+        gtk4::Separator::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .valign(gtk4::Align::Center)
+            .height_request(28)
+            .width_request(1)
+            .build()
+    };
 
     let size_text = pkg
         .size_download
         .or(pkg.size_installed)
         .map(format_size)
         .unwrap_or_else(|| tr("Varies").to_string());
-    let lic_text = pkg
-        .license
-        .as_deref()
-        .unwrap_or("Open Source");
+    let lic_text = pkg.license.as_deref().unwrap_or("Open Source");
     let src_short = match &pkg.id.source {
         PackageSource::Parch(_) => "Parch",
         PackageSource::Arch(_) => "Arch",
@@ -247,13 +252,13 @@ pub fn create_package_details_view(
     };
 
     stats_strip.append(&stat_cell(tr("SECURITY"), security_label(&pkg.id.source)));
-    stats_strip.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+    stats_strip.append(&v_sep());
     stats_strip.append(&stat_cell(tr("SIZE"), &size_text));
-    stats_strip.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+    stats_strip.append(&v_sep());
     stats_strip.append(&stat_cell(tr("VERSION"), &pkg.version));
-    stats_strip.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+    stats_strip.append(&v_sep());
     stats_strip.append(&stat_cell(tr("LICENSE"), lic_text));
-    stats_strip.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+    stats_strip.append(&v_sep());
     stats_strip.append(&stat_cell(tr("SOURCE"), src_short));
     root.append(&stats_strip);
 
