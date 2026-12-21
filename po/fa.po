@@ -1471,3 +1471,105 @@ msgstr "در حال شروع نصب گروهی..."
 
 msgid "Bulk installation completed successfully."
 msgstr "نصب گروهی با موفقیت انجام شد."
+
+msgid "Maintenance & Recovery"
+msgstr "نگهداری و بازیابی"
+
+msgid "Package Formats & Batch"
+msgstr "فرمت‌های بسته و نصب گروهی"
+
+msgid "Hardware"
+msgstr "سخت‌افزار"
+
+msgid "Hardware & Drivers"
+msgstr "سخت‌افزار و درایورها"
+
+msgid "Graphics (GPU)"
+msgstr "گرافیک (GPU)"
+
+msgid "Network"
+msgstr "شبکه"
+
+msgid "Audio"
+msgstr "صدا"
+
+msgid "Bluetooth"
+msgstr "بلوتوث"
+
+msgid "Active driver"
+msgstr "درایور فعال"
+
+msgid "Rescan Hardware"
+msgstr "اسکن مجدد سخت‌افزار"
+
+msgid "Scanning hardware…"
+msgstr "در حال اسکن سخت‌افزار…"
+
+msgid "Detecting GPU, network, audio, and Bluetooth devices"
+msgstr "در حال شناسایی کارت گرافیک، شبکه، صدا و بلوتوث"
+
+msgid "All recommended drivers are ready"
+msgstr "همهٔ درایورهای پیشنهادی آماده هستند"
+
+msgid "recommended driver(s) available"
+msgstr "درایور پیشنهادی موجود است"
+
+msgid "Hardware scan failed"
+msgstr "اسکن سخت‌افزار ناموفق بود"
+
+msgid "Could not inspect hardware"
+msgstr "امکان بررسی سخت‌افزار نبود"
+
+msgid "Try refreshing again."
+msgstr "دوباره تلاش کنید."
+
+msgid "No managed hardware detected"
+msgstr "سخت‌افزار تحت مدیریتی شناسایی نشد"
+
+msgid "No GPU, network, audio, or Bluetooth devices required attention."
+msgstr "هیچ دستگاه گرافیک، شبکه، صدا یا بلوتوثی نیاز به بررسی ندارد."
+
+msgid "Scanning system health…"
+msgstr "در حال بررسی سلامت سیستم…"
+
+msgid "Checking .pacnew drift, orphans, cache, and database lock"
+msgstr "در حال بررسی فایل‌های .pacnew، بسته‌های یتیم، کش و قفل پایگاه داده"
+
+msgid "System is healthy"
+msgstr "سیستم سالم است"
+
+msgid "No .pacnew drift, stale locks, or orphaned packages detected"
+msgstr "هیچ فایل .pacnew، قفل قدیمی یا بستهٔ یتیمی شناسایی نشد"
+
+msgid "items requiring review"
+msgstr "مورد نیاز به بررسی"
+
+msgid "Review the flagged sections below"
+msgstr "بخش‌های علامت‌گذاری‌شده زیر را بررسی کنید"
+
+msgid "Every 3 Days (Recommended)"
+msgstr "هر ۳ روز یک‌بار (پیشنهادی)"
+
+msgid "Daily"
+msgstr "روزانه"
+
+msgid "Check .pacnew files, orphaned packages, cache size, and locks"
+msgstr "بررسی فایل‌های .pacnew، بسته‌های یتیم، حجم کش و قفل‌ها"
+
+msgid "Create, browse, and restore Btrfs system snapshots"
+msgstr "ساخت، مشاهده و بازیابی اسنپ‌شات‌های Btrfs"
+
+msgid "Restore an earlier cached version of an installed package"
+msgstr "بازگرداندن نسخهٔ قدیمی‌تر کش‌شدهٔ یک بسته نصب‌شده"
+
+msgid "Inspect and install local Debian .deb packages"
+msgstr "بررسی و نصب بسته‌های محلی Debian (.deb)"
+
+msgid "Manage standalone AppImage applications"
+msgstr "مدیریت برنامه‌های مستقل AppImage"
+
+msgid "Install multiple packages at once from a list"
+msgstr "نصب هم‌زمان چند بسته از یک لیست"
+
+msgid "Orphan removal is being wired to the unified privileged worker"
+msgstr "حذف بسته‌های یتیم در حال اتصال به worker یکپارچه است"

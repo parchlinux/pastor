@@ -1471,3 +1471,105 @@ msgstr "جارٍ بدء التثبيت الجماعي..."
 
 msgid "Bulk installation completed successfully."
 msgstr "تم التثبيت الجماعي بنجاح."
+
+msgid "Maintenance & Recovery"
+msgstr "الصيانة والاسترداد"
+
+msgid "Package Formats & Batch"
+msgstr "تنسيقات الحزم والتثبيت الجماعي"
+
+msgid "Hardware"
+msgstr "العتاد"
+
+msgid "Hardware & Drivers"
+msgstr "العتاد والتعريفات"
+
+msgid "Graphics (GPU)"
+msgstr "الرسوميات (GPU)"
+
+msgid "Network"
+msgstr "الشبكة"
+
+msgid "Audio"
+msgstr "الصوت"
+
+msgid "Bluetooth"
+msgstr "البلوتوث"
+
+msgid "Active driver"
+msgstr "التعريف النشط"
+
+msgid "Rescan Hardware"
+msgstr "إعادة فحص العتاد"
+
+msgid "Scanning hardware…"
+msgstr "جارٍ فحص العتاد…"
+
+msgid "Detecting GPU, network, audio, and Bluetooth devices"
+msgstr "جارٍ اكتشاف أجهزة الرسوميات والشبكة والصوت والبلوتوث"
+
+msgid "All recommended drivers are ready"
+msgstr "جميع التعريفات الموصى بها جاهزة"
+
+msgid "recommended driver(s) available"
+msgstr "تعريف موصى به متاح"
+
+msgid "Hardware scan failed"
+msgstr "فشل فحص العتاد"
+
+msgid "Could not inspect hardware"
+msgstr "تعذّر فحص العتاد"
+
+msgid "Try refreshing again."
+msgstr "حاول التحديث مجددًا."
+
+msgid "No managed hardware detected"
+msgstr "لم يتم اكتشاف عتاد مدار"
+
+msgid "No GPU, network, audio, or Bluetooth devices required attention."
+msgstr "لا توجد أجهزة رسوميات أو شبكة أو صوت أو بلوتوث تحتاج إلى انتباه."
+
+msgid "Scanning system health…"
+msgstr "جارٍ فحص صحة النظام…"
+
+msgid "Checking .pacnew drift, orphans, cache, and database lock"
+msgstr "جارٍ فحص ملفات .pacnew والحزم اليتيمة وذاكرة التخزين المؤقت وقفل قاعدة البيانات"
+
+msgid "System is healthy"
+msgstr "النظام سليم"
+
+msgid "No .pacnew drift, stale locks, or orphaned packages detected"
+msgstr "لم يتم اكتشاف ملفات .pacnew أو أقفال قديمة أو حزم يتيمة"
+
+msgid "items requiring review"
+msgstr "عناصر تتطلب المراجعة"
+
+msgid "Review the flagged sections below"
+msgstr "راجع الأقسام المحددة أدناه"
+
+msgid "Every 3 Days (Recommended)"
+msgstr "كل 3 أيام (موصى به)"
+
+msgid "Daily"
+msgstr "يوميًا"
+
+msgid "Check .pacnew files, orphaned packages, cache size, and locks"
+msgstr "فحص ملفات .pacnew والحزم اليتيمة وحجم التخزين المؤقت والأقفال"
+
+msgid "Create, browse, and restore Btrfs system snapshots"
+msgstr "إنشاء وتصفح واستعادة لقطات نظام Btrfs"
+
+msgid "Restore an earlier cached version of an installed package"
+msgstr "استعادة إصدار أقدم مخبأ لحزمة مثبتة"
+
+msgid "Inspect and install local Debian .deb packages"
+msgstr "فحص وتثبيت حزم Debian المحلية (.deb)"
+
+msgid "Manage standalone AppImage applications"
+msgstr "إدارة تطبيقات AppImage المستقلة"
+
+msgid "Install multiple packages at once from a list"
+msgstr "تثبيت عدة حزم دفعة واحدة من قائمة"
+
+msgid "Orphan removal is being wired to the unified privileged worker"
+msgstr "يتم ربط إزالة الحزم اليتيمة بالعامل الموحّد"

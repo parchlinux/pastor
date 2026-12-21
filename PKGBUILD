@@ -2,12 +2,13 @@
 # Maintainer: ParchLinux Team <contact@parchlinux.com>
 
 pkgname=pastor
-pkgver=0.4.1
+pkgver=0.5.0
 pkgrel=1
 pkgdesc="Modern, native software management center for ParchLinux"
 arch=('x86_64' 'aarch64')
 url="https://github.com/parchlinux/pastor"
 license=('GPL-3.0-only')
+install=pastor.install
 depends=(
     'gtk4'
     'libadwaita'
