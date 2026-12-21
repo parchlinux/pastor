@@ -2,6 +2,16 @@
 
 All notable changes to Pastor (Parch Store) are documented in this file.
 
+## [0.5.1] - 2026-12-21
+
+### Fixed
+- **Rootless ALPM Update Detection**:
+  - Automatically remove stale private `db.lck` and aborted `*.part` files inside `~/.cache/pastor/syncdb/`.
+  - Seed/refresh the user `syncdb` from `/var/lib/pacman/sync/*.db` whenever the system database is newer.
+  - Fall back to the system pacman database if the rootless `user_alpm` check returns empty.
+
+---
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

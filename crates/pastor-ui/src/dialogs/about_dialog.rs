@@ -7,13 +7,11 @@ pub fn show_about_dialog(parent: &impl IsA<gtk4::Widget>) {
     let translator_credits = pastor_core::tr("translator-credits");
 
     let release_notes = "
-<p>Version 0.5.0 introduces native hardware management, a cleaner interface, and major performance fixes:</p>
+<p>Version 0.5.1 fixes rootless official-repository update detection:</p>
 <ul>
-  <li>Native Hardware &amp; Drivers: Built-in sysfs PCI/USB probing (no external parchprobe binary), NVIDIA generation detection, hybrid GPU warnings, and unified worker execution with live TransactionBar progress.</li>
-  <li>System Tools Hub: Grouped Parch Doctor, Snapshots, Downgrade, Deb Installer, AppImages, and Bulk Install into a dedicated hub to simplify the sidebar.</li>
-  <li>Unified Libadwaita UI: Consistent page widths, calmer source labels, single global search bar, and a streamlined Parch Doctor summary.</li>
-  <li>Search Memory &amp; Speed: Capped AUR and Flatpak results, lightweight candidate scoring before building Package structs, real background search cancellation, and deduplicated AppStream catalog storage.</li>
-  <li>Reliability &amp; Desktop Integration: Fixed rootless ALPM update checks (default every 3 days), prevented Installed view from syncing repos, tightened AppImage detection and .desktop cleanup, and added pastor://uninstall and pastor://hardware routes.</li>
+  <li>Automatically cleans stale private db.lck and aborted .part files inside ~/.cache/pastor/syncdb/.</li>
+  <li>Seeds and refreshes the user syncdb from /var/lib/pacman/sync whenever the system database is newer.</li>
+  <li>Falls back to the system pacman database if the rootless check returns empty.</li>
 </ul>
 ";
 
@@ -28,7 +26,7 @@ pub fn show_about_dialog(parent: &impl IsA<gtk4::Widget>) {
         .support_url("https://forum.parchlinux.com")
         .comments(comments)
         .release_notes(release_notes.trim())
-        .release_notes_version("0.5.0")
+        .release_notes_version("0.5.1")
         .developers(vec![
             "Sohrab Behdani <behdanisohrab@gmail.com>",
             "ParchLinux Team <contact@parchlinux.com>",
