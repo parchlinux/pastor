@@ -80,11 +80,75 @@ fn create_alpm() -> Result<alpm::Alpm, Box<dyn std::error::Error>> {
     Ok(handle)
 }
 
+fn format_prepare_error(err: alpm::PrepareError) -> String {
+    let base = err.error().to_string();
+    let mut lines = vec![format!("Transaction prepare failed: {base}")];
+    match err.data() {
+        Some(alpm::PrepareData::UnsatisfiedDeps(deps)) => {
+            for d in deps {
+                let causing = d.causing_pkg().unwrap_or("unknown");
+                lines.push(format!(
+                    "• '{}' requires '{}' (blocked by '{}')",
+                    d.target(),
+                    d.depend(),
+                    causing
+                ));
+            }
+            lines.push(
+                "Hint: wait for repository rebuilds, refresh mirrors, or temporarily hold the conflicting package in /etc/pacman.conf (IgnorePkg)."
+                    .to_string(),
+            );
+        }
+        Some(alpm::PrepareData::ConflictingDeps(conflicts)) => {
+            for c in conflicts {
+                lines.push(format!(
+                    "• Conflict between '{}' and '{}' (reason: {})",
+                    c.package1().name(),
+                    c.package2().name(),
+                    c.reason()
+                ));
+            }
+            lines.push(
+                "Hint: review conflicting packages before removing or replacing one of them."
+                    .to_string(),
+            );
+        }
+        Some(alpm::PrepareData::PkgInvalidArch(pkgs)) => {
+            for p in pkgs {
+                lines.push(format!("• Invalid architecture for package '{}'", p.name()));
+            }
+        }
+        None => {}
+    }
+    lines.join("\n")
+}
+
+fn prepare_tx(alpm: &mut alpm::Alpm) -> Result<(), String> {
+    alpm.trans_prepare().map_err(format_prepare_error)
+}
+
 fn setup_callbacks(alpm: &mut alpm::Alpm) {
     use std::time::{Duration, Instant};
 
-    alpm.set_log_cb((), |_level: LogLevel, msg: &str, _| {
-        tracing::debug!("alpm: {}", msg);
+    alpm.set_log_cb((), |level: LogLevel, msg: &str, _| {
+        let trimmed = msg.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if matches!(level, LogLevel::WARNING | LogLevel::ERROR)
+            || trimmed.contains("is newer than")
+            || trimmed.contains("ignoring package upgrade")
+            || trimmed.contains("breaks dependency")
+        {
+            WorkerEvent {
+                step: "ApplyingChanges".to_string(),
+                progress_fraction: 0.05,
+                log_message: trimmed.to_string(),
+            }
+            .emit();
+        } else {
+            tracing::debug!("alpm: {}", trimmed);
+        }
     });
 
     alpm.set_dl_cb(
@@ -307,7 +371,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     alpm.trans_add_pkg(pkg).map_err(|e| e.to_string())?;
                 }
 
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -364,7 +428,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     alpm.trans_add_pkg(pkg).map_err(|e| e.to_string())?;
                 }
 
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -401,7 +465,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 if alpm.trans_add().is_empty() {
                     return Ok(());
                 }
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -439,7 +503,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     alpm.trans_remove_pkg(pkg).map_err(|e| e.to_string())?;
                 }
 
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -492,7 +556,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     .pkg_load(path_bytes, true, alpm::SigLevel::PACKAGE_OPTIONAL)
                     .map_err(|e| e.to_string())?;
                 alpm.trans_add_pkg(loaded_pkg).map_err(|e| e.to_string())?;
-                alpm.trans_prepare().map_err(|e| e.to_string())?;
+                prepare_tx(&mut alpm)?;
                 alpm.trans_commit().map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -545,7 +609,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                                 let pkg = alpm.syncdbs().pkg(name.as_str()).map_err(|e| e.to_string())?;
                                 alpm.trans_add_pkg(pkg).map_err(|e| e.to_string())?;
                             }
-                            alpm.trans_prepare().map_err(|e| e.to_string())?;
+                            prepare_tx(&mut alpm)?;
                             alpm.trans_commit().map_err(|e| e.to_string())?;
                             Ok(())
                         })();
@@ -569,7 +633,7 @@ pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                                     alpm.trans_remove_pkg(pkg).map_err(|e| e.to_string())?;
                                 }
                             }
-                            alpm.trans_prepare().map_err(|e| e.to_string())?;
+                            prepare_tx(&mut alpm)?;
                             alpm.trans_commit().map_err(|e| e.to_string())?;
                             Ok(())
                         })();
