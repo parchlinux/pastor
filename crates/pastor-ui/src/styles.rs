@@ -196,6 +196,16 @@ button.dependency-tag:hover {
     font-weight: 600;
 }
 
+.carousel-arrow-btn {
+    min-width: 36px;
+    min-height: 36px;
+    opacity: 0.88;
+}
+
+.carousel-arrow-btn:hover {
+    opacity: 1.0;
+}
+
 .pastor-narrow .details-primary-action-btn {
     min-height: 44px;
     padding: 8px 20px;
