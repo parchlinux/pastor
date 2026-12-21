@@ -6,7 +6,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk4::glib;
 use pastor_core::{TxEventReceiver, tr};
-use pastor_drivers::{Category, ProbeReport, build_probe_report};
+use pastor_drivers::{Category, ProbeReport};
 use pastor_store::Store;
 
 pub fn create_drivers_view(
@@ -64,15 +64,15 @@ pub fn create_drivers_view(
         .child(&clamp)
         .build();
 
-    let run_scan: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-    let scan_fn: Rc<dyn Fn()> = {
+    let run_scan: Rc<RefCell<Option<Rc<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
+    let scan_fn: Rc<dyn Fn(bool)> = {
         let store = store.clone();
         let summary_row = summary_row.clone();
         let summary_icon = summary_icon.clone();
         let dynamic_box = dynamic_box.clone();
         let on_tx = on_tx_start.clone();
 
-        Rc::new(move || {
+        Rc::new(move |force_refresh: bool| {
             while let Some(child) = dynamic_box.first_child() {
                 dynamic_box.remove(&child);
             }
@@ -97,7 +97,7 @@ pub fn create_drivers_view(
             let tx_cb = on_tx.clone();
 
             glib::spawn_future_local(async move {
-                let report_res = tokio::task::spawn_blocking(build_probe_report).await;
+                let report_res = s.probe_hardware(force_refresh).await;
                 while let Some(child) = db.first_child() {
                     db.remove(&child);
                 }
@@ -121,11 +121,11 @@ pub fn create_drivers_view(
 
     *run_scan.borrow_mut() = Some(scan_fn.clone());
     refresh_btn.connect_clicked(move |_| {
-        scan_fn();
+        scan_fn(true);
     });
 
     if let Some(ref f) = *run_scan.borrow() {
-        f();
+        f(false);
     }
 
     scrolled.upcast()

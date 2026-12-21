@@ -44,6 +44,7 @@ pub struct Store {
     /// checked in every install/remove event loop to prevent the transaction
     /// from resurrecting after a cancel.
     cancelled: Arc<RwLock<HashSet<String>>>,
+    probe_cache: Arc<RwLock<Option<pastor_drivers::ProbeReport>>>,
     tx_broadcaster: broadcast::Sender<ActiveTransactionEvent>,
 }
 
@@ -112,6 +113,7 @@ impl Store {
             modules: Arc::new(RwLock::new(ModuleConfig::load())),
             active_transactions: Arc::new(RwLock::new(HashMap::new())),
             cancelled: Arc::new(RwLock::new(HashSet::new())),
+            probe_cache: Arc::new(RwLock::new(None)),
             tx_broadcaster,
         }
     }
@@ -126,6 +128,7 @@ impl Store {
             modules: Arc::new(RwLock::new(ModuleConfig::default())),
             active_transactions: Arc::new(RwLock::new(HashMap::new())),
             cancelled: Arc::new(RwLock::new(HashSet::new())),
+            probe_cache: Arc::new(RwLock::new(None)),
             tx_broadcaster,
         }
     }
@@ -143,6 +146,7 @@ impl Store {
             modules: Arc::new(RwLock::new(ModuleConfig::load())),
             active_transactions: Arc::new(RwLock::new(HashMap::new())),
             cancelled: Arc::new(RwLock::new(HashSet::new())),
+            probe_cache: Arc::new(RwLock::new(None)),
             tx_broadcaster,
         }
     }
@@ -159,12 +163,40 @@ impl Store {
             modules: Arc::new(RwLock::new(ModuleConfig::load())),
             active_transactions: Arc::new(RwLock::new(HashMap::new())),
             cancelled: Arc::new(RwLock::new(HashSet::new())),
+            probe_cache: Arc::new(RwLock::new(None)),
             tx_broadcaster,
         }
     }
 
     pub fn snapshot_backend(&self) -> Arc<dyn SnapshotBackend> {
         self.snapshot_backend.clone()
+    }
+
+    /// Probes system hardware (PCI/USB + installed driver packages) in a blocking
+    /// thread and caches the result until `force_refresh` is requested.
+    pub async fn probe_hardware(
+        &self,
+        force_refresh: bool,
+    ) -> Result<pastor_drivers::ProbeReport, PastorError> {
+        if !force_refresh
+            && let Ok(guard) = self.probe_cache.read()
+            && let Some(ref cached) = *guard
+        {
+            return Ok(cached.clone());
+        }
+
+        let report = tokio::task::spawn_blocking(pastor_drivers::build_probe_report)
+            .await
+            .map_err(|e| PastorError::BackendError {
+                backend: "drivers".into(),
+                message: format!("Hardware probe task failed: {e}"),
+            })?;
+
+        if let Ok(mut guard) = self.probe_cache.write() {
+            *guard = Some(report.clone());
+        }
+
+        Ok(report)
     }
 
     /// Runs a privileged hardware driver job via the unified `pastor-alpm` worker

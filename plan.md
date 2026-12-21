@@ -257,7 +257,8 @@
 - [x] بازآرایی `sidebar.rs` (Explore، Installed، Updates، System Tools، Categories) و ساخت صفحهٔ هاب ماژولار [system_tools_view.rs](crates/pastor-ui/src/views/system_tools_view.rs) برای تمام ابزارهای فرعی.
 - [x] بازطراحی `doctor_view.rs` (حذف تیتر تکراری و `Banner`، خلاصهٔ وضعیت واحد + دکمه Refresh یکپارچه، و غیرفعال‌سازی صادقانه دکمهٔ `Remove All Orphans` که قبلاً اشتباهاً `refresh_databases()` صدا می‌زد).
 - [x] پاک‌سازی `styles.rs` (حذف گرادینت بنفش بنر، تبدیل badgeهای رنگارنگ حاشیه‌دار به برچسب‌های خنثی و ملایم با رنگ فقط برای AUR و آپدیت، و حذف دکمه‌های `pill` پررنگ از ردیف‌ها).
-- [ ] بارگذاری تدریجی بخش‌های `explore_view.rs` و تکمیل تفکیک فایل‌های بسیار بزرگ (`store/lib.rs`، `window/mod.rs`، `flatpak/backend.rs`، `doctor_view.rs`).
+- [x] بارگذاری تدریجی بخش‌های `explore_view.rs` (استفاده از `glib::timeout_future`).
+- [ ] تکمیل تفکیک فایل‌های بسیار بزرگ (`store/lib.rs`، `window/mod.rs`، `flatpak/backend.rs`، `doctor_view.rs`).
 
 ### فاز ۳: پیاده‌سازی نیتیو `parchprobe`، `crates/pastor-drivers` و `drivers_view.rs`
 - [x] ایجاد `crates/pastor-drivers` (`job.rs`، `probe.rs`، `rules.rs`، `system.rs`) بدون وابستگی GTK.
@@ -265,7 +266,8 @@
 - [x] ادغام مستقیم اکشن‌های privileged درایور (`driver-job`: نصب/حذف پکیج، `mkinitcpio.conf`، `mkinitcpio -P`، `modprobe.d`، blacklist/unblacklist، `systemctl`) داخل worker privileged خود `pastor-alpm`.
 - [x] ساخت سرویس `Store::run_driver_job` و اتصال رویدادهای آن به `TransactionBar`.
 - [x] پیاده‌سازی ماژولار `crates/pastor-ui/src/views/drivers/` (`mod.rs` و `device_group.rs`) با سه حالت Loading/Empty/Error و افزودن ردیف `Hardware` به سایدبار.
-- [ ] افزودن کش `ProbeReport` و اعلان سبک درایور پیشنهادی در `Explore` (در صورت وجود مورد نصب‌نشده).
+- [x] کش `ProbeReport` در `Store::probe_hardware(force_refresh)` و استفاده از آن در `drivers/mod.rs`.
+- [ ] اعلان سبک درایور پیشنهادی در `Explore` (در صورت وجود مورد نصب‌نشده).
 
 ### فاز ۴: یکپارچه‌سازی میزکار (KDE/GNOME)، بسته‌بندی و راستی‌آزمایی
 - [x] افزودن `PastorRoute::Uninstall(String)` (`pastor://uninstall/<pkg>` / `pastor://remove/<pkg>`) و `PastorRoute::Hardware` (`pastor://hardware` / `pastor://drivers`) به `crates/pastor-ui/src/uri_handler.rs` و اتصال به `window/mod.rs` (همیشه با نمایش صفحهٔ جزئیات برای تأیید امن).
