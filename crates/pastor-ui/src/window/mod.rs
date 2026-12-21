@@ -64,10 +64,11 @@ impl MainWindow {
             .min_sidebar_width(180.0)
             .max_sidebar_width(320.0)
             .sidebar_width_fraction(0.25)
+            .sidebar_width_unit(adw::LengthUnit::Px)
             .enable_hide_gesture(true)
             .enable_show_gesture(true)
-            .collapsed(true)
-            .show_sidebar(false)
+            .collapsed(false)
+            .show_sidebar(true)
             .build();
 
         // -------------------------
