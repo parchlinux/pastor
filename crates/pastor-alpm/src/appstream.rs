@@ -210,11 +210,14 @@ impl AlpmCatalog {
             })
             .cloned()?;
 
-        if let Some(ref cached_file) = meta.icon_cached_file
-            && let Some(ref base) = self.icons_base
-            && let Some(local_path) = resolve_cached_icon(base, cached_file)
-        {
-            meta.icon = Some(PackageIcon::LocalPath(local_path));
+        if let Some(ref cached_file) = meta.icon_cached_file {
+            let base = self
+                .icons_base
+                .as_deref()
+                .unwrap_or_else(|| Path::new("/usr/share/swcatalog/icons"));
+            if let Some(local_path) = resolve_cached_icon(base, cached_file) {
+                meta.icon = Some(PackageIcon::LocalPath(local_path));
+            }
         }
         if meta.icon.is_none()
             && let Some(ref theme_name) = meta.icon_theme_name
@@ -690,17 +693,41 @@ pub fn convert_jxl_to_png(
             rgba.extend_from_slice(&[r, g, b, a]);
         }
     }
+    let tmp_path = png_path.with_extension("png.tmp");
     image::save_buffer(
-        png_path,
+        &tmp_path,
         &rgba,
         width as u32,
         height as u32,
         image::ExtendedColorType::Rgba8,
     )?;
+    std::fs::rename(&tmp_path, png_path)?;
     Ok(())
 }
 
 fn resolve_cached_icon(base: &Path, icon_file: &str) -> Option<String> {
+    let cache_dir = get_cache_icon_dir();
+    let stem = icon_file
+        .strip_suffix(".jxl")
+        .or_else(|| icon_file.strip_suffix(".png"))
+        .or_else(|| icon_file.strip_suffix(".svg"))
+        .unwrap_or(icon_file);
+
+    // 1. Fast path: already converted PNG in ~/.cache/pastor/icons/
+    let cached_png = cache_dir.join(format!("{stem}.png"));
+    if cached_png.is_file() {
+        if let Ok(meta) = cached_png.metadata()
+            && meta.len() > 0
+        {
+            return Some(cached_png.to_string_lossy().to_string());
+        }
+        let _ = std::fs::remove_file(&cached_png);
+    }
+
+    if !base.is_dir() {
+        return None;
+    }
+
     let mut repo_dirs: Vec<PathBuf> = vec![
         base.join("archlinux-arch-extra"),
         base.join("archlinux-arch-multilib"),
@@ -717,29 +744,29 @@ fn resolve_cached_icon(base: &Path, icon_file: &str) -> Option<String> {
         }
     }
 
+    // 2. Try exact filename first, then alternate extensions (.png, .svg, .jxl) for compatibility
+    let mut filenames: Vec<String> = vec![icon_file.to_string()];
+    for ext in ["png", "svg", "jxl"] {
+        let alt = format!("{stem}.{ext}");
+        if !filenames.iter().any(|f| f == &alt) {
+            filenames.push(alt);
+        }
+    }
+
     for repo_dir in &repo_dirs {
         for size in &["128x128", "64x64", "48x48"] {
-            let candidate = repo_dir.join(size).join(icon_file);
-            if candidate.is_file() {
-                if icon_file.ends_with(".png") || icon_file.ends_with(".svg") {
+            for fname in &filenames {
+                let candidate = repo_dir.join(size).join(fname);
+                if !candidate.is_file() {
+                    continue;
+                }
+                if fname.ends_with(".png") || fname.ends_with(".svg") {
                     return Some(candidate.to_string_lossy().to_string());
                 }
-                if icon_file.ends_with(".jxl") {
-                    let cache_dir = get_cache_icon_dir();
-                    let stem = icon_file.strip_suffix(".jxl").unwrap_or(icon_file);
-                    let png_candidate = cache_dir.join(format!("{stem}.png"));
-                    if png_candidate.is_file() {
-                        if let Ok(meta) = png_candidate.metadata()
-                            && meta.len() > 0
-                        {
-                            return Some(png_candidate.to_string_lossy().to_string());
-                        }
-                        // Remove 0-byte or corrupt icon file that is in the way
-                        let _ = std::fs::remove_file(&png_candidate);
-                    }
-                    if convert_jxl_to_png(&candidate, &png_candidate).is_ok() {
-                        return Some(png_candidate.to_string_lossy().to_string());
-                    }
+                if fname.ends_with(".jxl")
+                    && convert_jxl_to_png(&candidate, &cached_png).is_ok()
+                {
+                    return Some(cached_png.to_string_lossy().to_string());
                 }
             }
         }
