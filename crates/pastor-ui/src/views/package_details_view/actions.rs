@@ -224,11 +224,7 @@ pub fn setup_actions(
                                                 diff_text: &diff,
                                                 missing_deps: &missing_deps,
                                             },
-                                            move |use_sandbox| {
-                                                s_aur.set_aur_sandbox_enabled(
-                                                    &p_id_install.name,
-                                                    use_sandbox,
-                                                );
+                                            move |_| {
                                                 btn_c.set_visible(false);
                                                 pbox_c.set_visible(true);
                                                 let rx_to_bar = s_aur.install(p_id_install);

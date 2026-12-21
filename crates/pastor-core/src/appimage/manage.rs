@@ -22,6 +22,11 @@ pub fn applications_dir() -> PathBuf {
 }
 
 pub fn local_desktop_dir() -> PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
+        && !xdg.trim().is_empty()
+    {
+        return PathBuf::from(xdg).join("applications");
+    }
     home_dir().join(".local/share/applications")
 }
 
@@ -135,9 +140,26 @@ pub(crate) fn list_installed_appimages_in(
             let Some(exec) = exec_path else { continue };
             let exec_str = exec.to_string_lossy().to_lowercase();
             let in_apps_dir = exec.starts_with(apps_dir);
+            let in_appmanager_extracted = exec.starts_with(&appmanager_extracted_root);
             let is_appimage_ext = exec_str.ends_with(".appimage");
+            let has_appimage_key = parsed
+                .raw_fields
+                .keys()
+                .any(|k| k.starts_with("X-AppImage-"))
+                || parsed.appimage_managed;
 
-            if !is_appimage_ext && !in_apps_dir && !parsed.appimage_managed {
+            // Avoid misclassifying regular tools/IDEs (e.g. Android Studio) placed inside ~/Applications.
+            let is_real_appimage = is_appimage_ext
+                || in_appmanager_extracted
+                || has_appimage_key
+                || (in_apps_dir
+                    && exec.is_file()
+                    && !matches!(
+                        detect_appimage_payload(&exec).0,
+                        super::AppImageType::Unknown
+                    ));
+
+            if !is_real_appimage {
                 continue;
             }
             if !exec.exists() {
@@ -403,12 +425,54 @@ pub fn update_appimage(
 
 /// Uninstalls an AppImage (supporting both Pastor-managed and `AppManager`-installed apps).
 pub fn uninstall_appimage(installed: &InstalledAppImage) -> Result<(), PastorError> {
+    let target_exec_canon = fs::canonicalize(&installed.exec_path).ok();
+    let target_install_canon = installed
+        .install_dir
+        .as_ref()
+        .and_then(|d| fs::canonicalize(d).ok());
+
     if let Some(ref dpath) = installed.desktop_path
         && dpath.is_file()
     {
         fs::remove_file(dpath).map_err(|e| {
             PastorError::InvalidOperation(format!("Failed removing desktop file: {e}"))
         })?;
+    }
+
+    // Also remove any orphaned/secondary .desktop files referencing the same binary or install dir.
+    let desktop_dir = local_desktop_dir();
+    if let Ok(entries) = fs::read_dir(&desktop_dir) {
+        for entry in entries.flatten() {
+            let dpath = entry.path();
+            if dpath.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                continue;
+            }
+            let Ok(content) = fs::read_to_string(&dpath) else {
+                continue;
+            };
+            let parsed = parse_desktop_entry(&content);
+            let exec_candidates = [
+                parsed.try_exec.as_deref().and_then(extract_exec_binary),
+                parsed.exec.as_deref().and_then(extract_exec_binary),
+            ];
+            let matches_target = exec_candidates.into_iter().flatten().any(|cand| {
+                let cand_canon = fs::canonicalize(&cand).ok();
+                let matches_exec = cand == installed.exec_path
+                    || (target_exec_canon.is_some() && cand_canon == target_exec_canon);
+                let matches_dir = installed.install_dir.as_ref().is_some_and(|dir| {
+                    cand.starts_with(dir)
+                        || (target_install_canon.as_ref().is_some_and(|dc| {
+                            cand_canon.as_ref().is_some_and(|cc| cc.starts_with(dc))
+                        }))
+                });
+                matches_exec || matches_dir
+            });
+            if matches_target {
+                if let Err(e) = fs::remove_file(&dpath) {
+                    tracing::warn!("Failed removing orphaned desktop file {}: {e}", dpath.display());
+                }
+            }
+        }
     }
 
     if let Some(ref inst_dir) = installed.install_dir {

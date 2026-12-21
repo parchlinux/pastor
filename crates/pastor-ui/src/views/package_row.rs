@@ -324,7 +324,6 @@ impl PackageRowWidgets {
                             match s_aur.prepare_aur_scan(&p_aur.name).await {
                                 Ok((_commit, trust, scan_report, diff, missing_deps)) => {
                                     btn.set_sensitive(true);
-                                    let p_name_for_cb = p_aur.name.clone();
                                     let dialog_parent = btn.clone();
                                     crate::dialogs::show_aur_review_dialog(
                                         &dialog_parent,
@@ -336,11 +335,7 @@ impl PackageRowWidgets {
                                             diff_text: &diff,
                                             missing_deps: &missing_deps,
                                         },
-                                        move |use_sandbox| {
-                                            s_aur.set_aur_sandbox_enabled(
-                                                &p_name_for_cb,
-                                                use_sandbox,
-                                            );
+                                        move |_| {
                                             set_installing_look(&btn, &btn_status, &qu, &pbox);
                                             let rx = s_aur.install(p_aur.id.clone());
                                             tx_start(rx);
@@ -585,7 +580,6 @@ impl PackageRowWidgets {
                             match s_aur.prepare_aur_scan(&p_aur.name).await {
                                 Ok((_commit, trust, scan_report, diff, missing_deps)) => {
                                     btn.set_sensitive(true);
-                                    let p_name_for_cb = p_aur.name.clone();
                                     let dialog_parent = btn.clone();
                                     crate::dialogs::show_aur_review_dialog(
                                         &dialog_parent,
@@ -597,11 +591,7 @@ impl PackageRowWidgets {
                                             diff_text: &diff,
                                             missing_deps: &missing_deps,
                                         },
-                                        move |use_sandbox| {
-                                            s_aur.set_aur_sandbox_enabled(
-                                                &p_name_for_cb,
-                                                use_sandbox,
-                                            );
+                                        move |_| {
                                             set_installing_look(&btn, &btn_status, &qu, &pbox);
                                             let rx = s_aur.install(p_aur.id.clone());
                                             tx_start(rx);

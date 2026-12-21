@@ -57,26 +57,6 @@ fn matches_filter(p: &Package, f: SourceFilter) -> bool {
     }
 }
 
-fn sort_packages(pkgs: &mut [Package], mode: SortMode) {
-    match mode {
-        SortMode::NameAsc => pkgs.sort_by(|a, b| {
-            a.display_title()
-                .to_lowercase()
-                .cmp(&b.display_title().to_lowercase())
-        }),
-        SortMode::NameDesc => pkgs.sort_by(|a, b| {
-            b.display_title()
-                .to_lowercase()
-                .cmp(&a.display_title().to_lowercase())
-        }),
-        SortMode::SizeDesc => pkgs.sort_by(|a, b| {
-            b.size_installed
-                .unwrap_or(0)
-                .cmp(&a.size_installed.unwrap_or(0))
-        }),
-    }
-}
-
 /// A virtualized package list (`gtk4::ListView` + `gio::ListStore<PackageObject>`).
 /// Data is refreshed in place via `set_packages`: the widget tree is never
 /// rebuilt, so a 1000+ package list stays responsive across refreshes.
@@ -277,8 +257,8 @@ pub fn create_package_list_view(
         });
     }
 
+    // Only attach the selection model to the active view to avoid binding both factories at once.
     let grid_view = gtk4::GridView::builder()
-        .model(&selection)
         .factory(&grid_factory)
         .min_columns(2)
         .max_columns(7)
@@ -373,16 +353,26 @@ pub fn create_package_list_view(
 
     {
         let vs = view_stack.clone();
+        let lv = list_view.clone();
+        let gv = grid_view.clone();
+        let sel = selection.clone();
         btn_view_list.connect_toggled(move |btn| {
             if btn.is_active() {
+                gv.set_model(None::<&gtk4::NoSelection>);
+                lv.set_model(Some(&sel));
                 vs.set_visible_child_name("list");
             }
         });
     }
     {
         let vs = view_stack.clone();
+        let lv = list_view.clone();
+        let gv = grid_view.clone();
+        let sel = selection.clone();
         btn_view_grid.connect_toggled(move |btn| {
             if btn.is_active() {
+                lv.set_model(None::<&gtk4::NoSelection>);
+                gv.set_model(Some(&sel));
                 vs.set_visible_child_name("grid");
             }
         });
@@ -455,11 +445,13 @@ pub fn create_package_list_view(
             let s = *sort.borrow();
             let q = query_cell.borrow().trim().to_lowercase();
 
-            let total = all.borrow().len();
-            let mut visible: Vec<Package> = all
-                .borrow()
+            let all_ref = all.borrow();
+            let total = all_ref.len();
+            // Filter and sort lightweight indices instead of cloning the full Package list twice.
+            let mut indices: Vec<usize> = all_ref
                 .iter()
-                .filter(|p| {
+                .enumerate()
+                .filter(|(_, p)| {
                     if !matches_filter(p, f) || (apps_only && !is_app_like(p)) {
                         return false;
                     }
@@ -474,15 +466,35 @@ pub fn create_package_list_view(
                             .unwrap_or(false)
                         || p.summary.to_lowercase().contains(&q)
                 })
-                .cloned()
+                .map(|(i, _)| i)
                 .collect();
-            sort_packages(&mut visible, s);
-            let shown = visible.len();
+            match s {
+                SortMode::NameAsc => indices.sort_by(|&a, &b| {
+                    all_ref[a]
+                        .display_title()
+                        .to_lowercase()
+                        .cmp(&all_ref[b].display_title().to_lowercase())
+                }),
+                SortMode::NameDesc => indices.sort_by(|&a, &b| {
+                    all_ref[b]
+                        .display_title()
+                        .to_lowercase()
+                        .cmp(&all_ref[a].display_title().to_lowercase())
+                }),
+                SortMode::SizeDesc => indices.sort_by(|&a, &b| {
+                    all_ref[b]
+                        .size_installed
+                        .unwrap_or(0)
+                        .cmp(&all_ref[a].size_installed.unwrap_or(0))
+                }),
+            }
+            let shown = indices.len();
 
             model.remove_all();
-            for p in &visible {
-                model.append(&PackageObject::new(p.clone()));
+            for i in indices {
+                model.append(&PackageObject::new(all_ref[i].clone()));
             }
+            drop(all_ref);
 
             let text = if pastor_core::is_persian() {
                 if shown == total {

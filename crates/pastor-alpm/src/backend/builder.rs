@@ -129,7 +129,7 @@ pub fn build_package(
 
     let installed_version = installed_pkg.map(|p| p.version().to_string());
     let state = if let Some(ref inst_ver) = installed_version {
-        if inst_ver != pkg.version().as_str() {
+        if alpm::vercmp(pkg.version().as_str(), inst_ver.as_str()).is_gt() {
             PackageState::UpdateAvailable
         } else {
             PackageState::Installed

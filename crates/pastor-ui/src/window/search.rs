@@ -44,6 +44,8 @@ pub fn setup_search_controller(
     } = nav;
     let search_generation = Rc::new(Cell::new(0u64));
     let debounce_timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
+    let active_search_task: Rc<RefCell<Option<tokio::task::AbortHandle>>> =
+        Rc::new(RefCell::new(None));
 
     let execute_search = {
         let nav = navigate_to_view.clone();
@@ -58,8 +60,14 @@ pub fn setup_search_controller(
         let s_entry = search_entry.clone();
         let search_gen = search_generation.clone();
         let go_back_exec = go_back.clone();
+        let active_task = active_search_task.clone();
 
         Rc::new(move |query: String| {
+            // Abort any in-flight backend search immediately to avoid wasted RAM/CPU.
+            if let Some(prev) = active_task.borrow_mut().take() {
+                prev.abort();
+            }
+
             let trimmed = query.trim().to_string();
             if trimmed.is_empty() {
                 search_gen.set(search_gen.get() + 1);
@@ -86,6 +94,7 @@ pub fn setup_search_controller(
             let search_gen_task = search_gen.clone();
             let search_entry_task = s_entry.clone();
             let query_task = trimmed.clone();
+            let active_task_inner = active_task.clone();
 
             nav_s(
                 "search",
@@ -95,8 +104,21 @@ pub fn setup_search_controller(
                 )),
             );
 
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let q_for_tokio = query_task.clone();
+            let store_for_tokio = store_s.clone();
+            let join_handle = tokio::spawn(async move {
+                let res = store_for_tokio.search(&q_for_tokio).await;
+                let _ = tx.send(res);
+            });
+            *active_task.borrow_mut() = Some(join_handle.abort_handle());
+
             glib::spawn_future_local(async move {
-                if let Ok(results) = store_s.search_raw(&query_task).await {
+                let res = rx.await;
+                if search_gen_task.get() == my_gen {
+                    active_task_inner.borrow_mut().take();
+                }
+                if let Ok(Ok(results)) = res {
                     // Guard 1: discard if a newer search was initiated
                     if search_gen_task.get() != my_gen {
                         return;
@@ -201,6 +223,7 @@ pub fn setup_search_controller(
         let page_ref = current_page_name.clone();
         let go_back_changed = go_back.clone();
         let search_gen_changed = search_generation.clone();
+        let active_task_changed = active_search_task.clone();
 
         search_entry.connect_search_changed(move |entry| {
             if let Some(source) = timer_holder.borrow_mut().take() {
@@ -209,6 +232,9 @@ pub fn setup_search_controller(
 
             let query = entry.text().to_string();
             if query.trim().is_empty() {
+                if let Some(prev) = active_task_changed.borrow_mut().take() {
+                    prev.abort();
+                }
                 search_gen_changed.set(search_gen_changed.get() + 1);
                 if page_ref.borrow().as_str() == "search" {
                     go_back_changed();
@@ -248,9 +274,13 @@ pub fn setup_search_controller(
         let go_back_c = go_back.clone();
         let timer_holder = debounce_timer.clone();
         let search_gen = search_generation.clone();
+        let active_task_stop = active_search_task.clone();
         search_entry.connect_stop_search(move |_| {
             if let Some(source) = timer_holder.borrow_mut().take() {
                 source.remove();
+            }
+            if let Some(prev) = active_task_stop.borrow_mut().take() {
+                prev.abort();
             }
             search_gen.set(search_gen.get() + 1);
             if page_ref.borrow().as_str() == "search" {

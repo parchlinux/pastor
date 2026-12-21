@@ -236,16 +236,21 @@ impl Store {
             priority(a).cmp(&priority(b))
         });
 
-        // Enrich packages lacking icons with Flathub/AppStream icons matching the same app name
+        // Enrich packages lacking icons with matching Flathub/AppStream icons using exact title/name keys.
         let mut icon_map: std::collections::HashMap<String, PackageIcon> =
             std::collections::HashMap::new();
         for p in &all_pkgs {
             if let Some(ref icon) = p.icon
                 && matches!(icon, PackageIcon::LocalPath(_))
             {
-                let short = p.name.rsplit('.').next().unwrap_or(&p.name).to_lowercase();
-                icon_map.insert(short, icon.clone());
-                icon_map.insert(p.display_title().to_lowercase(), icon.clone());
+                let exact_name = p.name.strip_suffix(".desktop").unwrap_or(&p.name).to_lowercase();
+                if !exact_name.is_empty() {
+                    icon_map.entry(exact_name).or_insert_with(|| icon.clone());
+                }
+                let title = p.display_title().trim().to_lowercase();
+                if !title.is_empty() && title != "application" && title != "package" {
+                    icon_map.entry(title).or_insert_with(|| icon.clone());
+                }
             }
         }
 
@@ -260,10 +265,11 @@ impl Store {
                 _ => false,
             };
             if is_generic {
-                let short = p.name.rsplit('.').next().unwrap_or(&p.name).to_lowercase();
+                let exact_name = p.name.strip_suffix(".desktop").unwrap_or(&p.name).to_lowercase();
+                let title = p.display_title().trim().to_lowercase();
                 if let Some(icon) = icon_map
-                    .get(&short)
-                    .or_else(|| icon_map.get(&p.display_title().to_lowercase()))
+                    .get(&exact_name)
+                    .or_else(|| icon_map.get(&title))
                 {
                     p.icon = Some(icon.clone());
                 }
@@ -363,21 +369,7 @@ impl Store {
                 }
             }
         }
-        // Check for available updates to mark PackageState::UpdateAvailable
-        if let Ok(updates) = self.get_updates().await {
-            let update_ids: std::collections::HashSet<String> =
-                updates.into_iter().map(|u| u.id.name).collect();
-            for p in &mut installed {
-                let clean = p.id.name.strip_suffix(".desktop").unwrap_or(&p.id.name);
-                if update_ids.contains(&p.id.name)
-                    || update_ids.contains(&p.name)
-                    || update_ids.contains(clean)
-                {
-                    p.state = PackageState::UpdateAvailable;
-                }
-            }
-        }
-
+        // Avoid triggering network repo syncs just by opening the Installed view.
         Ok(installed)
     }
 
@@ -525,12 +517,6 @@ impl Store {
                 backend: "aur".into(),
                 message: "AUR backend is not registered or available".into(),
             })
-        }
-    }
-
-    pub fn set_aur_sandbox_enabled(&self, package_name: &str, enabled: bool) {
-        if let Some(ref aur) = self.aur_backend {
-            aur.set_sandbox_for_package(package_name, enabled);
         }
     }
 

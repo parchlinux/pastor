@@ -91,6 +91,13 @@ impl AlpmBackend {
         search::get_installed_pkg_version(&self.pacman_config, name)
     }
 
+    pub fn get_installed_pkg_versions_batch(
+        &self,
+        names: &[String],
+    ) -> std::collections::HashMap<String, String> {
+        search::get_installed_pkg_versions_batch(&self.pacman_config, names)
+    }
+
     pub fn get_foreign_packages(&self) -> Vec<(String, String)> {
         search::get_foreign_packages(&self.pacman_config)
     }

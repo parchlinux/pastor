@@ -15,8 +15,8 @@ pub struct UpdateCheckerOptions {
 impl Default for UpdateCheckerOptions {
     fn default() -> Self {
         Self {
-            check_interval: Duration::from_secs(3600), // 1 hour
-            startup_delay: Duration::from_secs(5),     // 5 seconds after startup
+            check_interval: Duration::from_secs(3 * 86400), // 3 days
+            startup_delay: Duration::from_secs(5),          // 5 seconds after startup
         }
     }
 }
@@ -34,28 +34,46 @@ pub fn spawn_update_checker(
         tokio::time::sleep(options.startup_delay).await;
 
         let mut tx_receiver = store.subscribe_transactions();
-        let mut interval = tokio::time::interval(options.check_interval);
+        let configured_interval = store
+            .module_config()
+            .update_check_interval()
+            .unwrap_or(options.check_interval);
+        let mut interval = tokio::time::interval(configured_interval);
         // interval tick immediately returns on first call, but we already waited startup_delay
         interval.tick().await;
 
-        // Run initial check
-        check_now(&store, &state, &tray_handle, &cmd_sender).await;
+        // Run initial check if automatic checks are enabled in settings
+        if store.module_config().update_check_interval().is_some() {
+            check_now(&store, &state, &tray_handle, &cmd_sender).await;
+        }
 
+        let mut tx_closed = false;
         loop {
             tokio::select! {
                 _ = interval.tick() => {
-                    tracing::info!("Running periodic background update check");
-                    check_now(&store, &state, &tray_handle, &cmd_sender).await;
+                    if store.module_config().update_check_interval().is_some() {
+                        tracing::info!("Running periodic background update check");
+                        check_now(&store, &state, &tray_handle, &cmd_sender).await;
+                    }
                 }
                 Some(_) = manual_trigger_rx.recv() => {
                     tracing::info!("Running manual update check triggered from UI or Tray");
                     check_now(&store, &state, &tray_handle, &cmd_sender).await;
                 }
-                Ok(tx_event) = tx_receiver.recv() => {
-                    if let ActiveTransactionEvent::Completed(_) = tx_event {
-                        tracing::info!("Package transaction completed; refreshing update status in 3s");
-                        tokio::time::sleep(Duration::from_secs(3)).await;
-                        check_now(&store, &state, &tray_handle, &cmd_sender).await;
+                recv_res = tx_receiver.recv(), if !tx_closed => {
+                    match recv_res {
+                        Ok(ActiveTransactionEvent::Completed(_)) => {
+                            tracing::info!("Package transaction completed; refreshing update status in 3s");
+                            tokio::time::sleep(Duration::from_secs(3)).await;
+                            check_now(&store, &state, &tray_handle, &cmd_sender).await;
+                        }
+                        Ok(_) => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                            tracing::warn!("Update checker skipped {n} transaction events");
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                            tx_closed = true;
+                        }
                     }
                 }
             }
@@ -112,7 +130,7 @@ mod tests {
     #[test]
     fn test_update_checker_default_options() {
         let opts = UpdateCheckerOptions::default();
-        assert_eq!(opts.check_interval, Duration::from_secs(3600));
+        assert_eq!(opts.check_interval, Duration::from_secs(3 * 86400));
         assert_eq!(opts.startup_delay, Duration::from_secs(5));
     }
 

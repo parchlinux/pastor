@@ -10,14 +10,24 @@ pub fn get_user_syncdb_path(
     pacman: &pacmanconf::Config,
 ) -> Result<std::path::PathBuf, PastorError> {
     let cache_dir = pastor_core::pastor_cache_dir().join("syncdb");
-    let _ = std::fs::create_dir_all(&cache_dir);
+    let sync_dir = cache_dir.join("sync");
+    std::fs::create_dir_all(&sync_dir).map_err(|e| PastorError::BackendError {
+        backend: "alpm".into(),
+        message: format!("Failed to create user syncdb directory {}: {e}", sync_dir.display()),
+    })?;
 
     let local_symlink = cache_dir.join("local");
     if !local_symlink.exists() {
         let system_local = std::path::Path::new(&pacman.db_path).join("local");
         if system_local.exists() {
             #[cfg(unix)]
-            let _ = std::os::unix::fs::symlink(&system_local, &local_symlink);
+            if let Err(e) = std::os::unix::fs::symlink(&system_local, &local_symlink) {
+                tracing::warn!(
+                    "Failed to symlink local pacman db {} -> {}: {e}",
+                    system_local.display(),
+                    local_symlink.display()
+                );
+            }
         }
     }
     Ok(cache_dir)

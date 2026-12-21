@@ -360,10 +360,10 @@ impl ModuleConfig {
 
     pub fn update_check_interval(&self) -> Option<std::time::Duration> {
         match self.check_updates_interval {
-            0 => Some(std::time::Duration::from_secs(86400)), // Daily
-            1 => Some(std::time::Duration::from_secs(21600)), // 6 Hours
-            2 => Some(std::time::Duration::from_secs(604800)), // Weekly
-            _ => None,                                        // Manual only
+            0 => Some(std::time::Duration::from_secs(3 * 86400)), // Every 3 Days (default)
+            1 => Some(std::time::Duration::from_secs(86400)),     // Daily
+            2 => Some(std::time::Duration::from_secs(604800)),    // Weekly
+            _ => None,                                            // Manual only
         }
     }
 
