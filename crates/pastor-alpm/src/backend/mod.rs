@@ -237,6 +237,25 @@ impl AlpmBackend {
         })?
     }
 
+    pub async fn run_driver_job(
+        &self,
+        job: pastor_drivers::DriverJob,
+        progress_tx: Sender<TransactionEvent>,
+    ) -> Result<(), PastorError> {
+        let payload = serde_json::to_string(&job).map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Failed to serialize driver job: {e}"),
+        })?;
+        tokio::task::spawn_blocking(move || {
+            privileged::run_privileged("driver-job", &[&payload], progress_tx)
+        })
+        .await
+        .map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Driver job task error: {e}"),
+        })?
+    }
+
     /// Resolves Debian `Depends` specifications into valid Arch Linux package names
     /// verified against the live local and sync ALPM databases.
     pub async fn resolve_deb_dependencies(

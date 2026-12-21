@@ -167,6 +167,35 @@ impl Store {
         self.snapshot_backend.clone()
     }
 
+    /// Runs a privileged hardware driver job via the unified `pastor-alpm` worker
+    /// and returns a `TransactionEvent` stream for `TransactionBar`.
+    pub fn run_driver_job(&self, job: pastor_drivers::DriverJob) -> Receiver<TransactionEvent> {
+        let (tx, rx) = mpsc::channel(100);
+        let alpm = self.alpm_backend.clone();
+        tokio::spawn(async move {
+            if let Some(backend) = alpm {
+                if let Err(e) = backend.run_driver_job(job, tx.clone()).await {
+                    let _ = tx
+                        .send(TransactionEvent {
+                            step: TransactionStep::Failed(e.to_string()),
+                            progress_fraction: 1.0,
+                            log_message: format!("Driver operation failed: {e}"),
+                        })
+                        .await;
+                }
+            } else {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Failed("ALPM backend is not available".into()),
+                        progress_fraction: 1.0,
+                        log_message: "Cannot run driver job without ALPM backend".into(),
+                    })
+                    .await;
+            }
+        });
+        rx
+    }
+
     pub fn module_config(&self) -> ModuleConfig {
         self.modules.read().unwrap().clone()
     }

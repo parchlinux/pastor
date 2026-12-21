@@ -103,7 +103,9 @@ pub fn build_sidebar() -> SidebarComponents {
         .css_classes(["navigation-sidebar"])
         .build();
 
+    let hardware_row = create_nav_row(tr("Hardware"), "computer-symbolic");
     let tools_row = create_nav_row(tr("System Tools"), &crate::icons::doctor_icon());
+    system_list.append(&hardware_row);
     system_list.append(&tools_row);
     system_group.add(&system_list);
     sidebar_box.append(&system_group);

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 pastor-core.workspace = true
+pastor-drivers.workspace = true
 pastor-alpm.workspace = true
 pastor-aur.workspace = true
 pastor-store.workspace = true

@@ -301,6 +301,7 @@ impl MainWindow {
                         "appimage" => (pastor_core::tr("AppImages").to_string(), "".to_string()),
                         "bulk" => (pastor_core::tr("Bulk Install").to_string(), "".to_string()),
                         "tools" => (pastor_core::tr("System Tools").to_string(), "".to_string()),
+                        "hardware" => (pastor_core::tr("Hardware & Drivers").to_string(), "".to_string()),
                         _ => (prev.clone(), "".to_string()),
                     };
                     *cur_t.borrow_mut() = t;
@@ -417,6 +418,7 @@ impl MainWindow {
                         || name == "updates"
                         || name == "immutable"
                         || name == "tools"
+                        || name == "hardware"
                         || name == "doctor"
                         || name == "deb"
                         || name == "appimage"
@@ -439,6 +441,7 @@ impl MainWindow {
                     "appimage" => (pastor_core::tr("AppImages"), ""),
                     "bulk" => (pastor_core::tr("Bulk Install"), ""),
                     "tools" => (pastor_core::tr("System Tools"), ""),
+                    "hardware" => (pastor_core::tr("Hardware & Drivers"), ""),
                     _ => (name, ""),
                 };
                 *cur_t.borrow_mut() = t.to_string();
@@ -947,6 +950,12 @@ impl MainWindow {
                 nav_list_for_sys.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list_for_sys.select_row(Option::<&gtk4::ListBoxRow>::None);
                 if row.index() == 0 {
+                    let view = crate::views::drivers::create_drivers_view(
+                        store.clone(),
+                        on_tx.clone(),
+                    );
+                    nav("hardware", Some(view));
+                } else if row.index() == 1 {
                     let s = store.clone();
                     let go_back_c = go_back_sys.clone();
                     let on_tx_c = on_tx.clone();
@@ -1005,7 +1014,7 @@ impl MainWindow {
             Rc::new(move |specs: Vec<pastor_core::BulkPackageSpec>| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(0) {
+                if let Some(row) = sys_list.row_at_index(1) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("bulk", Some(bulk_handle.root.clone().upcast()));
@@ -1022,7 +1031,7 @@ impl MainWindow {
             Rc::new(move |path: std::path::PathBuf| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(0) {
+                if let Some(row) = sys_list.row_at_index(1) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("deb", Some(deb_handle.root.clone().upcast()));
@@ -1039,7 +1048,7 @@ impl MainWindow {
             Rc::new(move |path: std::path::PathBuf| {
                 nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
-                if let Some(row) = sys_list.row_at_index(0) {
+                if let Some(row) = sys_list.row_at_index(1) {
                     sys_list.select_row(Some(&row));
                 }
                 nav("appimage", Some(app_handle_v.root.clone().upcast()));

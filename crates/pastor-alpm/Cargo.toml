@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 pastor-core.workspace = true
+pastor-drivers.workspace = true
 
 alpm = "5.0.2"
 alpm-utils = "5.0.0"

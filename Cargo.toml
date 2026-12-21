@@ -4,6 +4,7 @@ members = [
     "crates/pastor-alpm",
     "crates/pastor-aur",
     "crates/pastor-core",
+    "crates/pastor-drivers",
     "crates/pastor-flatpak",
     "crates/pastor-mock",
     "crates/pastor-store",
@@ -14,6 +15,7 @@ members = [
 pastor-alpm = { path = "crates/pastor-alpm" }
 pastor-aur = { path = "crates/pastor-aur" }
 pastor-core = { path = "crates/pastor-core" }
+pastor-drivers = { path = "crates/pastor-drivers" }
 pastor-flatpak = { path = "crates/pastor-flatpak" }
 pastor-mock = { path = "crates/pastor-mock" }
 pastor-store = { path = "crates/pastor-store" }

@@ -260,12 +260,12 @@
 - [ ] بارگذاری تدریجی بخش‌های `explore_view.rs` و تکمیل تفکیک فایل‌های بسیار بزرگ (`store/lib.rs`، `window/mod.rs`، `flatpak/backend.rs`، `doctor_view.rs`).
 
 ### فاز ۳: پیاده‌سازی نیتیو `parchprobe`، `crates/pastor-drivers` و `drivers_view.rs`
-- [ ] ایجاد `crates/pastor-drivers` و انتقال منطق `parch-dm-core` بدون وابستگی GTK.
-- [ ] پیاده‌سازی نسخه نیتیو Rust از `parchprobe` (اسکن سخت‌افزار و تطبیق پروفایل‌ها) داخل همین پشته بدون نیاز به باینری خارجی.
-- [ ] ادغام مستقیم اکشن‌های privileged درایور (`mkinitcpio.conf`، `modprobe.d`، `systemctl`، نصب/حذف پروفایل) داخل worker privileged خود `pastor-alpm`.
-- [ ] ساخت سرویس/کش `ProbeReport` با اجرای پس‌زمینه (`spawn_blocking`).
-- [ ] پیاده‌سازی `crates/pastor-ui/src/views/drivers_view.rs` با سه حالت Loading/Empty/Error و اتصال به `TransactionBar`.
-- [ ] افزودن اعلان سبک درایور پیشنهادی فقط در صورت وجود مورد واقعی.
+- [x] ایجاد `crates/pastor-drivers` (`job.rs`، `probe.rs`، `rules.rs`، `system.rs`) بدون وابستگی GTK.
+- [x] پیاده‌سازی نسخه نیتیو Rust از `parchprobe` در `crates/pastor-drivers/src/probe.rs` (خواندن مستقیم PCI/USB از `sysfs` بدون باینری خارجی).
+- [x] ادغام مستقیم اکشن‌های privileged درایور (`driver-job`: نصب/حذف پکیج، `mkinitcpio.conf`، `mkinitcpio -P`، `modprobe.d`، blacklist/unblacklist، `systemctl`) داخل worker privileged خود `pastor-alpm`.
+- [x] ساخت سرویس `Store::run_driver_job` و اتصال رویدادهای آن به `TransactionBar`.
+- [x] پیاده‌سازی ماژولار `crates/pastor-ui/src/views/drivers/` (`mod.rs` و `device_group.rs`) با سه حالت Loading/Empty/Error و افزودن ردیف `Hardware` به سایدبار.
+- [ ] افزودن کش `ProbeReport` و اعلان سبک درایور پیشنهادی در `Explore` (در صورت وجود مورد نصب‌نشده).
 
 ### فاز ۴: یکپارچه‌سازی میزکار (KDE/GNOME)، بسته‌بندی و راستی‌آزمایی
 - [ ] افزودن `PastorRoute::Uninstall(String)` به `crates/pastor-ui/src/uri_handler.rs` و نگاشت `.desktop` ID به بسته در `open_package_fn`.
