@@ -458,12 +458,37 @@ fn create_banner_card(
     footer_box.append(&action_btn);
     card.append(&footer_box);
 
+    // Only open details on a true tap/click, never when starting a mouse drag or touch swipe.
     let gesture = gtk4::GestureClick::new();
-    let on_sel_card = on_select;
-    let pkg_card = pkg.clone();
-    gesture.connect_pressed(move |_, _, _, _| {
-        on_sel_card(pkg_card.clone());
-    });
+    let press_origin = std::rc::Rc::new(std::cell::Cell::new(None::<(f64, f64)>));
+    {
+        let origin = press_origin.clone();
+        gesture.connect_pressed(move |_, n_press, x, y| {
+            if n_press == 1 {
+                origin.set(Some((x, y)));
+            } else {
+                origin.set(None);
+            }
+        });
+    }
+    {
+        let origin = press_origin.clone();
+        let on_sel_card = on_select;
+        let pkg_card = pkg.clone();
+        gesture.connect_released(move |_, _, x, y| {
+            if let Some((sx, sy)) = origin.take()
+                && (x - sx).hypot(y - sy) < 8.0
+            {
+                on_sel_card(pkg_card.clone());
+            }
+        });
+    }
+    {
+        let origin = press_origin;
+        gesture.connect_cancel(move |_, _| {
+            origin.set(None);
+        });
+    }
     card.add_controller(gesture);
 
     card.upcast()
