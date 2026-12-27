@@ -2,7 +2,7 @@
 # Maintainer: ParchLinux Team <contact@parchlinux.com>
 
 pkgname=pastor
-pkgver=0.5.1
+pkgver=0.6.0
 pkgrel=1
 pkgdesc="Modern, native software management center for ParchLinux"
 arch=('x86_64' 'aarch64')
@@ -25,6 +25,7 @@ optdepends=(
     'snapper: for btrfs system snapshot protection and recovery'
     'btrfs-progs: for btrfs snapshot maintenance'
     'squashfs-tools: for fast AppImage metadata and icon extraction'
+    'parch-secureboot: for opt-in UEFI Secure Boot setup and management'
 )
 options=('!lto')
 source=("git+https://github.com/parchlinux/pastor.git#tag=v${pkgver}")
