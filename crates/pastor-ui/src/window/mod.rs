@@ -32,6 +32,7 @@ pub struct MainWindow {
     show_updates_fn: Rc<dyn Fn()>,
     show_explore_fn: Rc<dyn Fn()>,
     show_hardware_fn: Rc<dyn Fn()>,
+    show_secureboot_fn: Rc<dyn Fn()>,
     show_installed_fn: Rc<dyn Fn()>,
     show_settings_fn: Rc<dyn Fn()>,
     show_snapshots_fn: Rc<dyn Fn()>,
@@ -304,6 +305,7 @@ impl MainWindow {
                         "bulk" => (pastor_core::tr("Bulk Install").to_string(), "".to_string()),
                         "tools" => (pastor_core::tr("System Tools").to_string(), "".to_string()),
                         "hardware" => (pastor_core::tr("Hardware & Drivers").to_string(), "".to_string()),
+                        "secureboot" => (pastor_core::tr("Secure Boot").to_string(), "".to_string()),
                         _ => (prev.clone(), "".to_string()),
                     };
                     *cur_t.borrow_mut() = t;
@@ -407,11 +409,13 @@ impl MainWindow {
                         || name == "snapshots"
                         || name == "downgrade"
                         || name == "settings"
+                        || (cur == "hardware" && name == "secureboot")
                         || (cur == "tools"
                             && (name == "doctor"
                                 || name == "deb"
                                 || name == "appimage"
-                                || name == "bulk"))
+                                || name == "bulk"
+                                || name == "secureboot"))
                     {
                         history_rc.borrow_mut().push(cur);
                         back_btn.set_visible(true);
@@ -425,9 +429,16 @@ impl MainWindow {
                         || name == "deb"
                         || name == "appimage"
                         || name == "bulk"
+                        || name == "secureboot"
                     {
                         history_rc.borrow_mut().clear();
                         back_btn.set_visible(false);
+                        // Release heavy transient views when returning to a top-level section.
+                        for transient in ["details", "search"] {
+                            if let Some(child) = content_stack.child_by_name(transient) {
+                                content_stack.remove(&child);
+                            }
+                        }
                     }
                 }
                 let (t, s) = match name {
@@ -444,6 +455,7 @@ impl MainWindow {
                     "bulk" => (pastor_core::tr("Bulk Install"), ""),
                     "tools" => (pastor_core::tr("System Tools"), ""),
                     "hardware" => (pastor_core::tr("Hardware & Drivers"), ""),
+                    "secureboot" => (pastor_core::tr("Secure Boot"), ""),
                     _ => (name, ""),
                 };
                 *cur_t.borrow_mut() = t.to_string();
@@ -952,16 +964,29 @@ impl MainWindow {
                 nav_list_for_sys.select_row(Option::<&gtk4::ListBoxRow>::None);
                 cat_list_for_sys.select_row(Option::<&gtk4::ListBoxRow>::None);
                 if row.index() == 0 {
+                    let s_sb = store.clone();
+                    let tx_sb = on_tx.clone();
+                    let nav_sb = nav.clone();
                     let view = crate::views::drivers::create_drivers_view(
                         store.clone(),
                         on_tx.clone(),
+                        move || {
+                            let sb_view = crate::views::create_secureboot_view(
+                                s_sb.clone(),
+                                tx_sb.clone(),
+                            );
+                            nav_sb("secureboot", Some(sb_view));
+                        },
                     );
                     nav("hardware", Some(view));
                 } else if row.index() == 1 {
                     let s = store.clone();
+                    let s_sb = store.clone();
                     let go_back_c = go_back_sys.clone();
                     let on_tx_c = on_tx.clone();
+                    let tx_sb = on_tx.clone();
                     let nav_doc = nav.clone();
+                    let nav_sb = nav.clone();
                     let app_snap = app_handle_sys.clone();
                     let app_down = app_handle_sys.clone();
                     let nav_deb = nav.clone();
@@ -989,6 +1014,13 @@ impl MainWindow {
                             }),
                             on_downgrade: Rc::new(move || {
                                 app_down.activate_action("downgrade", None);
+                            }),
+                            on_secureboot: Rc::new(move || {
+                                let sb_view = crate::views::create_secureboot_view(
+                                    s_sb.clone(),
+                                    tx_sb.clone(),
+                                );
+                                nav_sb("secureboot", Some(sb_view));
                             }),
                             on_deb: Rc::new(move || {
                                 nav_deb("deb", Some(deb_h.root.clone().upcast()));
@@ -1168,7 +1200,7 @@ impl MainWindow {
             });
         }
 
-        let show_hardware_fn: Rc<dyn Fn()> = {
+        let show_secureboot_fn: Rc<dyn Fn()> = {
             let nav = navigate_to_view.clone();
             let store = store_rc.clone();
             let on_tx = on_tx_start.clone();
@@ -1181,7 +1213,31 @@ impl MainWindow {
                 if let Some(row) = sys_list.row_at_index(0) {
                     sys_list.select_row(Some(&row));
                 }
-                let view = crate::views::drivers::create_drivers_view(store.clone(), on_tx.clone());
+                let view = crate::views::create_secureboot_view(store.clone(), on_tx.clone());
+                nav("secureboot", Some(view));
+            })
+        };
+
+        let show_hardware_fn: Rc<dyn Fn()> = {
+            let nav = navigate_to_view.clone();
+            let store = store_rc.clone();
+            let on_tx = on_tx_start.clone();
+            let nav_list = sidebar.nav_list.clone();
+            let cat_list = sidebar.cat_list.clone();
+            let sys_list = sidebar.system_list.clone();
+            let open_sb = show_secureboot_fn.clone();
+            Rc::new(move || {
+                nav_list.select_row(Option::<&gtk4::ListBoxRow>::None);
+                cat_list.select_row(Option::<&gtk4::ListBoxRow>::None);
+                if let Some(row) = sys_list.row_at_index(0) {
+                    sys_list.select_row(Some(&row));
+                }
+                let sb_cb = open_sb.clone();
+                let view = crate::views::drivers::create_drivers_view(
+                    store.clone(),
+                    on_tx.clone(),
+                    move || sb_cb(),
+                );
                 nav("hardware", Some(view));
             })
         };
@@ -1191,6 +1247,7 @@ impl MainWindow {
             show_updates_fn: show_updates_impl,
             show_explore_fn: show_explore_impl,
             show_hardware_fn,
+            show_secureboot_fn,
             show_installed_fn: show_installed_impl,
             show_settings_fn,
             show_snapshots_fn,
@@ -1215,6 +1272,11 @@ impl MainWindow {
     pub fn show_hardware(&self) {
         self.window.present();
         (self.show_hardware_fn)();
+    }
+
+    pub fn show_secureboot(&self) {
+        self.window.present();
+        (self.show_secureboot_fn)();
     }
 
     pub fn show_installed(&self) {
@@ -1296,6 +1358,9 @@ impl MainWindow {
             }
             Some(crate::uri_handler::PastorRoute::Hardware) => {
                 self.show_hardware();
+            }
+            Some(crate::uri_handler::PastorRoute::SecureBoot) => {
+                self.show_secureboot();
             }
             Some(crate::uri_handler::PastorRoute::Details(pkg)) => {
                 self.open_package(&pkg);

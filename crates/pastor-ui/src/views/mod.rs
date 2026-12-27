@@ -9,6 +9,7 @@ pub mod explore_view;
 pub mod package_details_view;
 pub mod package_list_view;
 pub mod package_row;
+pub mod secureboot;
 pub mod settings_view;
 pub mod snapshots_view;
 pub mod system_tools_view;
@@ -27,6 +28,7 @@ pub use package_details_view::create_package_details_view;
 pub use package_list_view::{
     PackageListActions, PackageListView, create_loading_view, create_package_list_view,
 };
+pub use secureboot::create_secureboot_view;
 pub use settings_view::show_settings_window;
 pub use snapshots_view::create_snapshots_view;
 pub use transaction_bar::TransactionBar;

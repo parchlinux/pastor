@@ -306,12 +306,205 @@ fn ensure_syncdbs(alpm: &mut alpm::Alpm) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
+fn run_secureboot_streaming(
+    cli_args: &[&str],
+    password_stdin: Option<&str>,
+    start_msg: &str,
+    done_msg: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    if !pastor_core::is_parch_secureboot_installed() {
+        return Err(format!(
+            "{} is not installed or not executable.",
+            pastor_core::PARCH_SECUREBOOT_BIN
+        )
+        .into());
+    }
+
+    WorkerEvent {
+        step: "ApplyingChanges".to_string(),
+        progress_fraction: 0.1,
+        log_message: start_msg.to_string(),
+    }
+    .emit();
+
+    let mut cmd = Command::new(pastor_core::PARCH_SECUREBOOT_BIN);
+    cmd.args(cli_args);
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    if password_stdin.is_some() {
+        cmd.stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
+
+    let mut child = cmd.spawn()?;
+
+    // Feed the one-time MOK enrollment password twice on stdin so `mokutil --import`
+    // never hangs waiting for a TTY. Never log or place the password in CLI args.
+    if let Some(pw) = password_stdin
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        let payload = format!("{pw}\n{pw}\n");
+        let _ = stdin.write_all(payload.as_bytes());
+        let _ = stdin.flush();
+        drop(stdin);
+    }
+
+    let stderr_handle = child.stderr.take().map(|stderr| {
+        std::thread::spawn(move || {
+            let mut collected = Vec::new();
+            let reader = BufReader::new(stderr);
+            for line in reader.lines().map_while(Result::ok) {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    WorkerEvent {
+                        step: "ApplyingChanges".to_string(),
+                        progress_fraction: 0.6,
+                        log_message: trimmed.to_string(),
+                    }
+                    .emit();
+                    collected.push(line);
+                }
+            }
+            collected.join("\n")
+        })
+    });
+
+    if let Some(stdout) = child.stdout.take() {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(Result::ok) {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() {
+                WorkerEvent {
+                    step: "ApplyingChanges".to_string(),
+                    progress_fraction: 0.5,
+                    log_message: trimmed.to_string(),
+                }
+                .emit();
+            }
+        }
+    }
+
+    let status = child.wait()?;
+    let stderr_text = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+
+    if !status.success() {
+        let msg = if stderr_text.trim().is_empty() {
+            format!(
+                "parch-secureboot exited with code {:?}",
+                status.code()
+            )
+        } else {
+            stderr_text.trim().to_string()
+        };
+        return Err(msg.into());
+    }
+
+    WorkerEvent {
+        step: "Completed".to_string(),
+        progress_fraction: 1.0,
+        log_message: done_msg.to_string(),
+    }
+    .emit();
+
+    Ok(())
+}
+
+fn read_mok_password_from_stdin() -> Result<String, Box<dyn std::error::Error>> {
+    use std::io::Read;
+    let mut raw = String::new();
+    std::io::stdin().read_to_string(&mut raw)?;
+    let pw = raw.trim_end_matches(['\r', '\n']).to_string();
+    pastor_core::validate_mok_password(&pw, &pw)?;
+    Ok(pw)
+}
+
+fn run_secureboot_action(action: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    match action {
+        "secureboot-status" => {
+            if !pastor_core::is_parch_secureboot_installed() {
+                return Err(format!(
+                    "{} is not installed or not executable.",
+                    pastor_core::PARCH_SECUREBOOT_BIN
+                )
+                .into());
+            }
+            let out = std::process::Command::new(pastor_core::PARCH_SECUREBOOT_BIN)
+                .arg("status")
+                .stdin(std::process::Stdio::null())
+                .output()?;
+            let mut stdout = std::io::stdout();
+            let _ = stdout.write_all(&out.stdout);
+            if !out.stderr.is_empty() {
+                let _ = stdout.write_all(&out.stderr);
+            }
+            let _ = stdout.flush();
+            Ok(())
+        }
+        "secureboot-enable" => {
+            let bl_raw = args.get(1).map(String::as_str).unwrap_or("");
+            let mode_raw = args.get(2).map(String::as_str).unwrap_or("");
+            let esp_opt = args.get(3).map(String::as_str);
+            let (bootloader, mode, esp) =
+                pastor_core::validate_enable_args(bl_raw, mode_raw, esp_opt)?;
+            let pw = read_mok_password_from_stdin()?;
+            let mut cli_args = vec![
+                "enable",
+                "--bootloader",
+                bootloader.as_cli_arg(),
+                "--mode",
+                mode.as_cli_arg(),
+            ];
+            if let Some(ref esp_path) = esp {
+                cli_args.push(esp_path.as_str());
+            }
+            run_secureboot_streaming(
+                &cli_args,
+                Some(&pw),
+                "Configuring Parch Secure Boot…",
+                "Secure Boot configured. Reboot to enroll the MOK key.",
+            )
+        }
+        "secureboot-update" => run_secureboot_streaming(
+            &["update"],
+            None,
+            "Rebuilding and re-signing Secure Boot files…",
+            "Secure Boot files rebuilt and signed.",
+        ),
+        "secureboot-disable" => run_secureboot_streaming(
+            &["disable"],
+            None,
+            "Disabling Parch Secure Boot…",
+            "Secure Boot EFI files and boot entry removed. Signing keys preserved.",
+        ),
+        "secureboot-enroll" => {
+            let pw = read_mok_password_from_stdin()?;
+            run_secureboot_streaming(
+                &["enroll"],
+                Some(&pw),
+                "Queueing MOK key enrollment…",
+                "MOK enrollment queued. Reboot to confirm in MokManager.",
+            )
+        }
+        _ => Err(format!("Unknown Secure Boot worker action: {action}").into()),
+    }
+}
+
 pub fn run_worker(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.is_empty() {
         return Err("No worker action specified".into());
     }
 
     let action = args[0].as_str();
+    if action.starts_with("secureboot-") {
+        return run_secureboot_action(action, args);
+    }
+
     let mut alpm = create_alpm()?;
     setup_callbacks(&mut alpm);
 

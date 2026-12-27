@@ -118,34 +118,52 @@ pub fn setup_search_controller(
                 if search_gen_task.get() == my_gen {
                     active_task_inner.borrow_mut().take();
                 }
-                if let Ok(Ok(results)) = res {
-                    // Guard 1: discard if a newer search was initiated
-                    if search_gen_task.get() != my_gen {
-                        return;
-                    }
-                    // Guard 2: discard if the user navigated away from the search view
-                    if page_ref_task.borrow().as_str() != "search" {
-                        return;
-                    }
-                    // Guard 3: discard if the search entry text has changed
-                    if search_entry_task.text().trim() != query_task {
-                        return;
-                    }
+                match res {
+                    Ok(Ok(results)) => {
+                        // Guard 1: discard if a newer search was initiated
+                        if search_gen_task.get() != my_gen {
+                            return;
+                        }
+                        // Guard 2: discard if the user navigated away from the search view
+                        if page_ref_task.borrow().as_str() != "search" {
+                            return;
+                        }
+                        // Guard 3: discard if the search entry text has changed
+                        if search_entry_task.text().trim() != query_task {
+                            return;
+                        }
 
-                    let list_view = create_package_list_view(
-                        &q_title,
-                        pastor_core::tr("Filtered packages matching your search query across all active ecosystems"),
-                        results,
-                        PackageListActions {
-                            store: store_s,
-                            monitor: monitor_s,
-                            on_select: Rc::new(on_sel_s),
-                            on_transaction_start: Rc::new(on_tx_s),
-                        },
-                        false,
-                    )
-                    .widget;
-                    nav_s("search", Some(list_view));
+                        let list_view = create_package_list_view(
+                            &q_title,
+                            pastor_core::tr("Filtered packages matching your search query across all active ecosystems"),
+                            results,
+                            PackageListActions {
+                                store: store_s,
+                                monitor: monitor_s,
+                                on_select: Rc::new(on_sel_s),
+                                on_transaction_start: Rc::new(on_tx_s),
+                            },
+                            false,
+                        )
+                        .widget;
+                        nav_s("search", Some(list_view));
+                    }
+                    Ok(Err(err)) => {
+                        if search_gen_task.get() != my_gen
+                            || page_ref_task.borrow().as_str() != "search"
+                        {
+                            return;
+                        }
+                        let err_page = adw::StatusPage::builder()
+                            .icon_name("dialog-error-symbolic")
+                            .title(pastor_core::tr("Search failed"))
+                            .description(err.to_string())
+                            .build();
+                        nav_s("search", Some(err_page.upcast()));
+                    }
+                    Err(_) => {
+                        // Task was aborted by a newer query.
+                    }
                 }
             });
         })
@@ -216,7 +234,7 @@ pub fn setup_search_controller(
         })
     };
 
-    // Search entry text changed (debounced 250ms)
+    // Wait until the user finishes typing (650ms debounce) before querying all backends.
     {
         let exec = execute_search.clone();
         let timer_holder = debounce_timer.clone();
@@ -231,7 +249,8 @@ pub fn setup_search_controller(
             }
 
             let query = entry.text().to_string();
-            if query.trim().is_empty() {
+            let trimmed_len = query.trim().chars().count();
+            if trimmed_len == 0 {
                 if let Some(prev) = active_task_changed.borrow_mut().take() {
                     prev.abort();
                 }
@@ -241,13 +260,17 @@ pub fn setup_search_controller(
                 }
                 return;
             }
+            if trimmed_len < 2 {
+                // Skip automatic churn for single-character input; Enter still searches immediately.
+                return;
+            }
 
             let exec_clone = exec.clone();
             let timer_holder_inner = timer_holder.clone();
             let query_clone = query.clone();
 
             let source_id =
-                glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+                glib::timeout_add_local_once(std::time::Duration::from_millis(650), move || {
                     timer_holder_inner.borrow_mut().take();
                     exec_clone(query_clone);
                 });

@@ -7,6 +7,7 @@ pub struct SystemToolsActions {
     pub on_doctor: Rc<dyn Fn()>,
     pub on_snapshots: Rc<dyn Fn()>,
     pub on_downgrade: Rc<dyn Fn()>,
+    pub on_secureboot: Rc<dyn Fn()>,
     pub on_deb: Rc<dyn Fn()>,
     pub on_appimages: Rc<dyn Fn()>,
     pub on_bulk: Rc<dyn Fn()>,
@@ -71,6 +72,12 @@ pub fn create_system_tools_view(actions: SystemToolsActions) -> gtk4::Widget {
         tr("Restore an earlier cached version of an installed package"),
         "edit-undo-symbolic",
         actions.on_downgrade,
+    ));
+    health_group.add(&tool_row(
+        tr("Secure Boot"),
+        tr("Set up and manage shim-based UEFI Secure Boot with parch-secureboot"),
+        &crate::icons::secureboot_icon(),
+        actions.on_secureboot,
     ));
     content_box.append(&health_group);
 

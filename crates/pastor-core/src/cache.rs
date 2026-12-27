@@ -100,10 +100,10 @@ pub fn cleanup_stale_caches_in(cache_dir: &Path) {
 
         if path.is_file() {
             // 1. Obsolete ALPM catalogs: anything starting with "alpm_catalog" and ending with ".bin"
-            // that is NOT the active "alpm_catalog_v5.bin"
+            // that is NOT the active "alpm_catalog_v6.bin"
             if fname.starts_with("alpm_catalog")
                 && fname.ends_with(".bin")
-                && fname != "alpm_catalog_v5.bin"
+                && fname != "alpm_catalog_v6.bin"
             {
                 tracing::info!("Removing obsolete ALPM catalog cache: {:?}", path);
                 let _ = std::fs::remove_file(&path);
@@ -172,6 +172,7 @@ mod tests {
         let v2_alpm = temp_dir.join("alpm_catalog_v2.bin");
         let v4_alpm = temp_dir.join("alpm_catalog_v4.bin");
         let v5_alpm = temp_dir.join("alpm_catalog_v5.bin");
+        let v6_alpm = temp_dir.join("alpm_catalog_v6.bin");
         let old_flatpak = temp_dir.join("flatpak_flathub.bin");
         let v4_flatpak = temp_dir.join("flatpak_v4_flathub.bin");
         let v5_flatpak = temp_dir.join("flatpak_v5_flathub.bin");
@@ -180,6 +181,7 @@ mod tests {
         let _ = std::fs::write(&v2_alpm, b"dummy v2 data");
         let _ = std::fs::write(&v4_alpm, b"dummy v4 data");
         let _ = std::fs::write(&v5_alpm, b"dummy v5 data");
+        let _ = std::fs::write(&v6_alpm, b"dummy v6 data");
         let _ = std::fs::write(&old_flatpak, b"dummy old flatpak data");
         let _ = std::fs::write(&v4_flatpak, b"dummy v4 flatpak data");
         let _ = std::fs::write(&v5_flatpak, b"dummy v5 flatpak data");
@@ -189,7 +191,8 @@ mod tests {
 
         assert!(!v2_alpm.exists(), "alpm_catalog_v2.bin should be deleted");
         assert!(!v4_alpm.exists(), "alpm_catalog_v4.bin should be deleted");
-        assert!(v5_alpm.exists(), "alpm_catalog_v5.bin should be preserved");
+        assert!(!v5_alpm.exists(), "alpm_catalog_v5.bin should be deleted");
+        assert!(v6_alpm.exists(), "alpm_catalog_v6.bin should be preserved");
         assert!(
             !old_flatpak.exists(),
             "flatpak_flathub.bin should be deleted"

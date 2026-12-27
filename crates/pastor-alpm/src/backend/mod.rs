@@ -256,6 +256,113 @@ impl AlpmBackend {
         })?
     }
 
+    pub async fn secureboot_status_privileged(
+        &self,
+    ) -> Result<pastor_core::SecureBootStatus, PastorError> {
+        let output =
+            tokio::task::spawn_blocking(|| privileged::run_privileged_capture("secureboot-status", &[]))
+                .await
+                .map_err(|e| PastorError::BackendError {
+                    backend: "alpm".into(),
+                    message: format!("Secure Boot status task error: {e}"),
+                })??;
+        let installed = pastor_core::is_parch_secureboot_installed();
+        let is_uefi = std::path::Path::new("/sys/firmware/efi").is_dir();
+        let is_x86_64 = cfg!(target_arch = "x86_64");
+        Ok(pastor_core::parse_secureboot_status(
+            &output, installed, is_uefi, is_x86_64,
+        ))
+    }
+
+    pub async fn secureboot_enable(
+        &self,
+        bootloader: pastor_core::Bootloader,
+        mode: pastor_core::SecureBootMode,
+        esp: Option<String>,
+        mok_password: String,
+        progress_tx: Sender<TransactionEvent>,
+    ) -> Result<(), PastorError> {
+        pastor_core::validate_enable_args(
+            bootloader.as_cli_arg(),
+            mode.as_cli_arg(),
+            esp.as_deref(),
+        )
+        .map_err(PastorError::TransactionFailed)?;
+        pastor_core::validate_mok_password(&mok_password, &mok_password)
+            .map_err(PastorError::TransactionFailed)?;
+        let bl = bootloader.as_cli_arg().to_string();
+        let md = mode.as_cli_arg().to_string();
+        tokio::task::spawn_blocking(move || {
+            let mut args: Vec<&str> = vec![bl.as_str(), md.as_str()];
+            if let Some(ref e) = esp {
+                args.push(e.as_str());
+            }
+            let stdin_payload = format!("{mok_password}\n");
+            privileged::run_privileged_with_stdin(
+                "secureboot-enable",
+                &args,
+                Some(stdin_payload.as_bytes()),
+                progress_tx,
+            )
+        })
+        .await
+        .map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Secure Boot enable task error: {e}"),
+        })?
+    }
+
+    pub async fn secureboot_update(
+        &self,
+        progress_tx: Sender<TransactionEvent>,
+    ) -> Result<(), PastorError> {
+        tokio::task::spawn_blocking(move || {
+            privileged::run_privileged("secureboot-update", &[], progress_tx)
+        })
+        .await
+        .map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Secure Boot update task error: {e}"),
+        })?
+    }
+
+    pub async fn secureboot_disable(
+        &self,
+        progress_tx: Sender<TransactionEvent>,
+    ) -> Result<(), PastorError> {
+        tokio::task::spawn_blocking(move || {
+            privileged::run_privileged("secureboot-disable", &[], progress_tx)
+        })
+        .await
+        .map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Secure Boot disable task error: {e}"),
+        })?
+    }
+
+    pub async fn secureboot_enroll(
+        &self,
+        mok_password: String,
+        progress_tx: Sender<TransactionEvent>,
+    ) -> Result<(), PastorError> {
+        pastor_core::validate_mok_password(&mok_password, &mok_password)
+            .map_err(PastorError::TransactionFailed)?;
+        tokio::task::spawn_blocking(move || {
+            let stdin_payload = format!("{mok_password}\n");
+            privileged::run_privileged_with_stdin(
+                "secureboot-enroll",
+                &[],
+                Some(stdin_payload.as_bytes()),
+                progress_tx,
+            )
+        })
+        .await
+        .map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("Secure Boot enroll task error: {e}"),
+        })?
+    }
+
     /// Resolves Debian `Depends` specifications into valid Arch Linux package names
     /// verified against the live local and sync ALPM databases.
     pub async fn resolve_deb_dependencies(

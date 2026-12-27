@@ -1,6 +1,74 @@
-use gtk4::IconTheme;
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+
 use gtk4::gdk::Display;
-use pastor_core::PackageCategory;
+use gtk4::prelude::WidgetExt;
+use gtk4::IconTheme;
+use pastor_core::{Package, PackageCategory, PackageIcon};
+
+const ICON_CACHE_MAX_ENTRIES: usize = 256;
+
+thread_local! {
+    static LOCAL_ICON_CACHE: RefCell<LocalIconCache> = RefCell::new(LocalIconCache::default());
+}
+
+#[derive(Default)]
+struct LocalIconCache {
+    entries: HashMap<(String, i32), gtk4::gdk::Texture>,
+    order: VecDeque<(String, i32)>,
+}
+
+impl LocalIconCache {
+    fn get_or_load(&mut self, path: &str, size: i32) -> Option<gtk4::gdk::Texture> {
+        let decode_px = (size.max(16) * 2).min(256);
+        let key = (path.to_string(), decode_px);
+        if let Some(tex) = self.entries.get(&key) {
+            return Some(tex.clone());
+        }
+        let pixbuf =
+            gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(path, decode_px, decode_px, true).ok()?;
+        let tex = gtk4::gdk::Texture::for_pixbuf(&pixbuf);
+        if self.entries.len() >= ICON_CACHE_MAX_ENTRIES
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.entries.remove(&oldest);
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, tex.clone());
+        Some(tex)
+    }
+}
+
+/// Create a memory-bounded package icon widget. Local bitmaps are decoded at
+/// most at 2x the requested pixel size (capped at 256px) and shared through a
+/// bounded cache so scrolling/searching never keeps full-resolution duplicates.
+pub fn create_pkg_icon(pkg: &Package, size: i32) -> gtk4::Image {
+    match &pkg.icon {
+        Some(PackageIcon::LocalPath(path)) => {
+            if let Some(tex) = LOCAL_ICON_CACHE.with(|c| c.borrow_mut().get_or_load(path, size)) {
+                let img = gtk4::Image::from_paintable(Some(&tex));
+                img.set_pixel_size(size);
+                img.set_valign(gtk4::Align::Center);
+                return img;
+            }
+            gtk4::Image::builder()
+                .icon_name("application-x-executable")
+                .pixel_size(size)
+                .valign(gtk4::Align::Center)
+                .build()
+        }
+        Some(PackageIcon::Themed(name)) => gtk4::Image::builder()
+            .icon_name(resolve_package_theme_icon(name))
+            .pixel_size(size)
+            .valign(gtk4::Align::Center)
+            .build(),
+        _ => gtk4::Image::builder()
+            .icon_name("application-x-executable")
+            .pixel_size(size)
+            .valign(gtk4::Align::Center)
+            .build(),
+    }
+}
 
 /// Standardized icon scale across all views (VIS-001)
 #[allow(dead_code)]
@@ -216,4 +284,27 @@ pub fn sidebar_toggle_icon() -> String {
         "view-sidebar-symbolic",
         "dock-left-symbolic",
     ])
+}
+
+pub fn secureboot_icon() -> String {
+    resolve_icon(&[
+        "security-high-symbolic",
+        "security-medium-symbolic",
+        "security-low-symbolic",
+        "dialog-password-symbolic",
+    ])
+}
+
+pub fn secureboot_state_icon(enabled: bool, enrolled: Option<bool>) -> String {
+    if enabled {
+        resolve_icon(&["security-high-symbolic", "emblem-ok-symbolic"])
+    } else if enrolled == Some(true) {
+        resolve_icon(&["security-medium-symbolic", "security-high-symbolic"])
+    } else {
+        resolve_icon(&[
+            "security-low-symbolic",
+            "security-medium-symbolic",
+            "dialog-warning-symbolic",
+        ])
+    }
 }

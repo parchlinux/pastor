@@ -228,6 +228,133 @@ impl Store {
         rx
     }
 
+    pub async fn secureboot_status_privileged(
+        &self,
+    ) -> Result<pastor_core::SecureBootStatus, PastorError> {
+        let backend = self.alpm_backend.clone().ok_or_else(|| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: "ALPM backend is not available".into(),
+        })?;
+        backend.secureboot_status_privileged().await
+    }
+
+    pub fn secureboot_enable(
+        &self,
+        bootloader: pastor_core::Bootloader,
+        mode: pastor_core::SecureBootMode,
+        esp: Option<String>,
+        mok_password: String,
+    ) -> Receiver<TransactionEvent> {
+        let (tx, rx) = mpsc::channel(100);
+        let alpm = self.alpm_backend.clone();
+        tokio::spawn(async move {
+            if let Some(backend) = alpm {
+                if let Err(e) = backend
+                    .secureboot_enable(bootloader, mode, esp, mok_password, tx.clone())
+                    .await
+                {
+                    let _ = tx
+                        .send(TransactionEvent {
+                            step: TransactionStep::Failed(e.to_string()),
+                            progress_fraction: 1.0,
+                            log_message: format!("Secure Boot setup failed: {e}"),
+                        })
+                        .await;
+                }
+            } else {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Failed("ALPM backend is not available".into()),
+                        progress_fraction: 1.0,
+                        log_message: "Cannot configure Secure Boot without ALPM backend".into(),
+                    })
+                    .await;
+            }
+        });
+        rx
+    }
+
+    pub fn secureboot_update(&self) -> Receiver<TransactionEvent> {
+        let (tx, rx) = mpsc::channel(100);
+        let alpm = self.alpm_backend.clone();
+        tokio::spawn(async move {
+            if let Some(backend) = alpm {
+                if let Err(e) = backend.secureboot_update(tx.clone()).await {
+                    let _ = tx
+                        .send(TransactionEvent {
+                            step: TransactionStep::Failed(e.to_string()),
+                            progress_fraction: 1.0,
+                            log_message: format!("Secure Boot update failed: {e}"),
+                        })
+                        .await;
+                }
+            } else {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Failed("ALPM backend is not available".into()),
+                        progress_fraction: 1.0,
+                        log_message: "Cannot update Secure Boot without ALPM backend".into(),
+                    })
+                    .await;
+            }
+        });
+        rx
+    }
+
+    pub fn secureboot_disable(&self) -> Receiver<TransactionEvent> {
+        let (tx, rx) = mpsc::channel(100);
+        let alpm = self.alpm_backend.clone();
+        tokio::spawn(async move {
+            if let Some(backend) = alpm {
+                if let Err(e) = backend.secureboot_disable(tx.clone()).await {
+                    let _ = tx
+                        .send(TransactionEvent {
+                            step: TransactionStep::Failed(e.to_string()),
+                            progress_fraction: 1.0,
+                            log_message: format!("Secure Boot disable failed: {e}"),
+                        })
+                        .await;
+                }
+            } else {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Failed("ALPM backend is not available".into()),
+                        progress_fraction: 1.0,
+                        log_message: "Cannot disable Secure Boot without ALPM backend".into(),
+                    })
+                    .await;
+            }
+        });
+        rx
+    }
+
+    pub fn secureboot_enroll(&self, mok_password: String) -> Receiver<TransactionEvent> {
+        let (tx, rx) = mpsc::channel(100);
+        let alpm = self.alpm_backend.clone();
+        tokio::spawn(async move {
+            if let Some(backend) = alpm {
+                if let Err(e) = backend.secureboot_enroll(mok_password, tx.clone()).await {
+                    let _ = tx
+                        .send(TransactionEvent {
+                            step: TransactionStep::Failed(e.to_string()),
+                            progress_fraction: 1.0,
+                            log_message: format!("MOK enrollment failed: {e}"),
+                        })
+                        .await;
+                }
+            } else {
+                let _ = tx
+                    .send(TransactionEvent {
+                        step: TransactionStep::Failed("ALPM backend is not available".into()),
+                        progress_fraction: 1.0,
+                        log_message: "Cannot enroll MOK without ALPM backend".into(),
+                    })
+                    .await;
+            }
+        });
+        rx
+    }
+
     pub fn module_config(&self) -> ModuleConfig {
         self.modules.read().unwrap().clone()
     }

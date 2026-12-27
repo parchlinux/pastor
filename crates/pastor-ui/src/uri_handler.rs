@@ -21,6 +21,8 @@ pub enum PastorRoute {
     Explore,
     /// Navigate to Hardware & Drivers view
     Hardware,
+    /// Navigate to Secure Boot management view
+    SecureBoot,
     /// Navigate to Settings and repository configuration
     Settings,
     /// Navigate to Btrfs Snapshots view
@@ -133,6 +135,7 @@ pub fn parse_uri(raw_uri: &str) -> Option<PastorRoute> {
         "installed" => Some(PastorRoute::Installed),
         "explore" => Some(PastorRoute::Explore),
         "hardware" | "drivers" => Some(PastorRoute::Hardware),
+        "secureboot" | "secure-boot" => Some(PastorRoute::SecureBoot),
         "settings" => Some(PastorRoute::Settings),
         "snapshots" => Some(PastorRoute::Snapshots),
         "downgrade" => Some(PastorRoute::Downgrade),
@@ -282,6 +285,7 @@ fn parse_apps_web_uri(rest: &str) -> Option<PastorRoute> {
         "installed" => Some(PastorRoute::Installed),
         "explore" => Some(PastorRoute::Explore),
         "hardware" | "drivers" => Some(PastorRoute::Hardware),
+        "secureboot" | "secure-boot" => Some(PastorRoute::SecureBoot),
         "settings" => Some(PastorRoute::Settings),
         "snapshots" => Some(PastorRoute::Snapshots),
         "downgrade" => Some(PastorRoute::Downgrade),
@@ -421,6 +425,14 @@ mod tests {
         );
         assert_eq!(parse_uri("pastor://hardware"), Some(PastorRoute::Hardware));
         assert_eq!(parse_uri("pastor://drivers"), Some(PastorRoute::Hardware));
+        assert_eq!(
+            parse_uri("pastor://secureboot"),
+            Some(PastorRoute::SecureBoot)
+        );
+        assert_eq!(
+            parse_uri("pastor://secure-boot"),
+            Some(PastorRoute::SecureBoot)
+        );
     }
 
     #[test]

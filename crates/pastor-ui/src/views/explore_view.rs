@@ -322,24 +322,7 @@ fn create_category_section(
 }
 
 fn create_pkg_icon(pkg: &Package, size: i32) -> gtk4::Image {
-    match &pkg.icon {
-        Some(pastor_core::PackageIcon::LocalPath(path)) => {
-            let img = gtk4::Image::from_file(path);
-            img.set_pixel_size(size);
-            img.set_valign(gtk4::Align::Center);
-            img
-        }
-        Some(pastor_core::PackageIcon::Themed(name)) => gtk4::Image::builder()
-            .icon_name(crate::icons::resolve_package_theme_icon(name))
-            .pixel_size(size)
-            .valign(gtk4::Align::Center)
-            .build(),
-        _ => gtk4::Image::builder()
-            .icon_name("application-x-executable")
-            .pixel_size(size)
-            .valign(gtk4::Align::Center)
-            .build(),
-    }
+    crate::icons::create_pkg_icon(pkg, size)
 }
 
 fn create_banner_card(

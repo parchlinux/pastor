@@ -12,6 +12,7 @@ use pastor_store::Store;
 pub fn create_drivers_view(
     store: Store,
     on_tx_start: impl Fn(TxEventReceiver) + 'static + Clone,
+    on_open_secureboot: impl Fn() + 'static + Clone,
 ) -> gtk4::Widget {
     let content_box = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
@@ -43,6 +44,33 @@ pub fn create_drivers_view(
     summary_row.add_suffix(&refresh_btn);
     summary_group.add(&summary_row);
     content_box.append(&summary_group);
+
+    let security_group = adw::PreferencesGroup::builder()
+        .title(tr("Firmware & Boot Security"))
+        .build();
+    let sb_row = adw::ActionRow::builder()
+        .title(tr("Secure Boot"))
+        .subtitle(tr(
+            "Inspect UEFI Secure Boot state and enable shim-based Secure Boot on demand",
+        ))
+        .activatable(true)
+        .build();
+    sb_row.add_prefix(&gtk4::Image::builder()
+        .icon_name(crate::icons::secureboot_icon())
+        .pixel_size(20)
+        .valign(gtk4::Align::Center)
+        .build());
+    sb_row.add_suffix(&gtk4::Image::builder()
+        .icon_name("go-next-symbolic")
+        .pixel_size(16)
+        .valign(gtk4::Align::Center)
+        .css_classes(["dim-label"])
+        .build());
+    sb_row.connect_activated(move |_| {
+        on_open_secureboot();
+    });
+    security_group.add(&sb_row);
+    content_box.append(&security_group);
 
     let dynamic_box = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)

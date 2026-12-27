@@ -182,6 +182,15 @@ pub fn run_privileged(
     extra_args: &[&str],
     progress_tx: Sender<TransactionEvent>,
 ) -> Result<(), PastorError> {
+    run_privileged_with_stdin(action, extra_args, None, progress_tx)
+}
+
+pub fn run_privileged_with_stdin(
+    action: &str,
+    extra_args: &[&str],
+    stdin_data: Option<&[u8]>,
+    progress_tx: Sender<TransactionEvent>,
+) -> Result<(), PastorError> {
     unsafe extern "C" {
         fn geteuid() -> u32;
     }
@@ -228,6 +237,9 @@ pub fn run_privileged(
         c
     };
 
+    if stdin_data.is_some() {
+        cmd.stdin(std::process::Stdio::piped());
+    }
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
 
@@ -235,6 +247,15 @@ pub fn run_privileged(
         backend: "alpm".into(),
         message: format!("Failed to start privileged worker: {e}"),
     })?;
+
+    if let Some(bytes) = stdin_data
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        use std::io::Write;
+        let _ = stdin.write_all(bytes);
+        let _ = stdin.flush();
+        drop(stdin);
+    }
 
     if let Some(stdout) = child.stdout.take() {
         let reader = std::io::BufReader::new(stdout);
@@ -281,4 +302,53 @@ pub fn run_privileged(
     }
 
     Ok(())
+}
+
+/// Runs an allow-listed privileged worker action and returns its stdout.
+pub fn run_privileged_capture(action: &str, extra_args: &[&str]) -> Result<String, PastorError> {
+    unsafe extern "C" {
+        fn geteuid() -> u32;
+    }
+
+    let current_exe = std::env::current_exe().map_err(|e| PastorError::BackendError {
+        backend: "alpm".into(),
+        message: format!("Could not get current executable path: {e}"),
+    })?;
+
+    let is_root = unsafe { geteuid() == 0 };
+    let mut cmd = if is_root {
+        let mut c = std::process::Command::new(&current_exe);
+        c.arg("--alpm-worker");
+        c.arg(action);
+        for a in extra_args {
+            c.arg(a);
+        }
+        c
+    } else {
+        let mut c = std::process::Command::new("pkexec");
+        c.arg(&current_exe);
+        c.arg("--alpm-worker");
+        c.arg(action);
+        for a in extra_args {
+            c.arg(a);
+        }
+        c
+    };
+
+    let output = cmd.output().map_err(|e| PastorError::BackendError {
+        backend: "alpm".into(),
+        message: format!("Failed to run privileged worker: {e}"),
+    })?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let msg = if stderr.is_empty() {
+            format!("Worker failed with exit code: {:?}", output.status.code())
+        } else {
+            stderr
+        };
+        return Err(PastorError::TransactionFailed(msg));
+    }
+
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

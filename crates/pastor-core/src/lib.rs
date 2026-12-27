@@ -7,6 +7,7 @@ pub mod doctor;
 pub mod error;
 pub mod locale;
 pub mod package;
+pub mod secureboot;
 pub mod snapshot;
 pub mod transaction;
 
@@ -38,6 +39,12 @@ pub use locale::{
 pub use package::{
     ModuleConfig, Package, PackageCategory, PackageIcon, PackageId, PackageSource, PackageState,
     PackageUpdate, ParchRepoType, format_size,
+};
+pub use secureboot::{
+    Bootloader, FirmwareState, MIN_MOK_PASSWORD_LEN, PARCH_SECUREBOOT_BIN,
+    PARCH_SECUREBOOT_PACKAGE, SecureBootMode, SecureBootStatus, detect_local_secureboot_status,
+    is_parch_secureboot_installed, parse_secureboot_status, validate_enable_args,
+    validate_esp_path, validate_mok_password,
 };
 pub use snapshot::{NullSnapshotBackend, SnapshotBackend, SnapshotInfo};
 pub use transaction::{TransactionEvent, TransactionStep, TxEventReceiver};

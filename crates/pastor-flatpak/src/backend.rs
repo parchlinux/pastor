@@ -67,25 +67,21 @@ impl FlatpakBackend {
         }
 
         let has_cache = Self::check_cache_exists(&inst, &remotes);
-        let (catalog, needs_bg_load) = if has_cache {
-            (Self::build_catalog_from_install(&inst, &remotes), false)
-        } else {
-            (AppstreamCatalog::default(), true)
-        };
+        let catalog_arc = Arc::new(RwLock::new(AppstreamCatalog::default()));
 
-        let catalog_arc = Arc::new(RwLock::new(catalog));
-
-        if needs_bg_load {
+        {
             let cat_clone = catalog_arc.clone();
             let remotes_clone = remotes.clone();
             tokio::task::spawn_blocking(move || {
                 if let Ok(inst) = Self::create_installation(user) {
-                    tracing::info!("Cold start: building Flatpak catalog in background...");
+                    tracing::info!(
+                        "Loading Flatpak catalog in background (has_cache={has_cache})..."
+                    );
                     let built = Self::build_catalog_from_install(&inst, &remotes_clone);
                     if let Ok(mut guard) = cat_clone.write() {
                         *guard = built;
                     }
-                    tracing::info!("Background Flatpak catalog build complete");
+                    tracing::info!("Background Flatpak catalog load complete");
                 }
             });
         }

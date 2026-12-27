@@ -2,6 +2,33 @@
 
 All notable changes to Pastor (Parch Store) are documented in this file.
 
+## [0.6.0] - 2026-12-27
+
+### Added
+- **Opt-in UEFI Secure Boot Manager (`parch-secureboot`)**:
+  - Added `pastor_core::secureboot` with typed status models, defensive `parch-secureboot status` parsing, argument validation (`rEFInd` requires `UKI`, ESP path checks, MOK password validation), and unit tests.
+  - Extended the unified `pastor-alpm` privileged worker with allow-listed `secureboot-status`, `secureboot-enable`, `secureboot-update`, `secureboot-disable`, and `secureboot-enroll` actions using direct `Command` execution (no shell interpolation) and non-interactive stdin password piping for `mokutil --import` without logging secrets.
+  - Added modular Secure Boot views (`crates/pastor-ui/src/views/secureboot/{mod.rs,sections.rs,dialogs.rs}`) covering non-UEFI/non-`x86_64`, not-installed (with one-click install), setup, active configuration, disable safety gating, and post-reboot MOK enrollment instructions.
+  - Added Secure Boot navigation from both **Hardware & Drivers** and **System Tools** (`Maintenance & Recovery`), plus `pastor://secureboot` and `pastor://secure-boot` URI routes.
+  - Added `parch-secureboot` as an optional dependency in `PKGBUILD` (`optdepends`).
+
+### Changed
+- **Search UX**:
+  - Increased sidebar search debounce from 250ms to 650ms so search waits until you finish typing, and skipped automatic queries for single-character inputs (Enter still searches immediately).
+  - Added an explicit error status page when a search request fails instead of leaving the loading spinner visible.
+
+### Fixed
+- **Lower Memory Usage**:
+  - Added a centralized, size-bounded local icon decoder and texture cache (`create_pkg_icon` in `icons.rs`) decoding local images at most at 2x requested pixel size (capped at 256px) instead of full resolution across rows, Explore banners, and package details.
+  - Released row/card child widgets immediately in `SignalListItemFactory::connect_unbind` for both list and grid views.
+  - Dropped heavy transient `details` and `search` views from `content_stack` when navigating back to a top-level section.
+  - Fixed `cleanup_stale_caches_in` to keep `alpm_catalog_v6.bin` and remove obsolete `alpm_catalog_v5.bin` files.
+- **Startup & About Dialog**:
+  - Moved Flatpak AppStream catalog loading/rebuilding off the main thread so stale caches never block cold start.
+  - Replaced unsupported `<b>` tags in `AdwAboutDialog` release notes with valid AppStream markup.
+
+---
+
 ## [0.5.1] - 2026-12-21
 
 ### Fixed

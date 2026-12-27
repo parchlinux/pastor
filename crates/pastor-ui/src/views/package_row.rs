@@ -4,7 +4,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk4::glib;
 use gtk4::pango;
-use pastor_core::{Package, PackageIcon, PackageState};
+use pastor_core::{Package, PackageState};
 use pastor_store::Store;
 use tokio::sync::mpsc::Receiver;
 
@@ -22,24 +22,7 @@ fn key_matches(evt_key: &str, pkg_key: &str, clean_name: &str) -> bool {
 }
 
 pub fn create_pkg_icon(pkg: &Package, size: i32) -> gtk4::Image {
-    match &pkg.icon {
-        Some(PackageIcon::LocalPath(path)) => {
-            let img = gtk4::Image::from_file(path);
-            img.set_pixel_size(size);
-            img.set_valign(gtk4::Align::Center);
-            img
-        }
-        Some(PackageIcon::Themed(name)) => gtk4::Image::builder()
-            .icon_name(name)
-            .pixel_size(size)
-            .valign(gtk4::Align::Center)
-            .build(),
-        _ => gtk4::Image::builder()
-            .icon_name("application-x-executable")
-            .pixel_size(size)
-            .valign(gtk4::Align::Center)
-            .build(),
-    }
+    crate::icons::create_pkg_icon(pkg, size)
 }
 
 fn source_badge(source: &pastor_core::PackageSource) -> (&'static str, &'static str) {

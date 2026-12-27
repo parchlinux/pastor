@@ -5,7 +5,7 @@ pub mod share;
 
 use adw::prelude::*;
 use gtk4::glib;
-use pastor_core::{Package, PackageIcon, PackageSource, ParchRepoType, TxEventReceiver, format_size, tr};
+use pastor_core::{Package, PackageSource, ParchRepoType, TxEventReceiver, format_size, tr};
 use pastor_store::Store;
 
 use crate::models::TxMonitor;
@@ -13,21 +13,7 @@ use crate::models::TxMonitor;
 pub use screenshots::create_screenshot_widget;
 
 fn build_app_icon(pkg: &Package, size: i32) -> gtk4::Image {
-    match &pkg.icon {
-        Some(PackageIcon::LocalPath(path)) => {
-            let img = gtk4::Image::from_file(path);
-            img.set_pixel_size(size);
-            img
-        }
-        Some(PackageIcon::Themed(name)) => gtk4::Image::builder()
-            .icon_name(crate::icons::resolve_package_theme_icon(name))
-            .pixel_size(size)
-            .build(),
-        _ => gtk4::Image::builder()
-            .icon_name("application-x-executable")
-            .pixel_size(size)
-            .build(),
-    }
+    crate::icons::create_pkg_icon(pkg, size)
 }
 
 fn source_label(source: &PackageSource) -> String {

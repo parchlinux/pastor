@@ -7,11 +7,11 @@ pub fn show_about_dialog(parent: &impl IsA<gtk4::Widget>) {
     let translator_credits = pastor_core::tr("translator-credits");
 
     let release_notes = "
-<p>Version 0.5.1 fixes rootless official-repository update detection:</p>
+<p>Version 0.6.0 adds opt-in UEFI Secure Boot management, cuts memory usage, and improves search responsiveness:</p>
 <ul>
-  <li>Automatically cleans stale private db.lck and aborted .part files inside ~/.cache/pastor/syncdb/.</li>
-  <li>Seeds and refreshes the user syncdb from /var/lib/pacman/sync whenever the system database is newer.</li>
-  <li>Falls back to the system pacman database if the rootless check returns empty.</li>
+  <li>Secure Boot Manager: Integrated <code>parch-secureboot</code> via a modular view accessible from Hardware &amp; Drivers, System Tools, and <code>pastor://secureboot</code>. Supports GRUB (standard/UKI), rEFInd (UKI), non-interactive MOK password enrollment, rebuild/re-sign, and firmware-safe disable.</li>
+  <li>Lower RAM Usage: Added a bounded scaled icon texture cache (max 2x size, capped at 256px), freed unbound list/grid row widgets immediately, released transient details/search views when switching sections, and fixed stale ALPM v5 cache cleanup.</li>
+  <li>Smoother Search: Increased debounce to 650ms so search waits until you finish typing, skips automatic 1-character queries (Enter searches immediately), and shows an explicit error state on failure.</li>
 </ul>
 ";
 
@@ -26,7 +26,7 @@ pub fn show_about_dialog(parent: &impl IsA<gtk4::Widget>) {
         .support_url("https://forum.parchlinux.com")
         .comments(comments)
         .release_notes(release_notes.trim())
-        .release_notes_version("0.5.1")
+        .release_notes_version("0.6.0")
         .developers(vec![
             "Sohrab Behdani <behdanisohrab@gmail.com>",
             "ParchLinux Team <contact@parchlinux.com>",

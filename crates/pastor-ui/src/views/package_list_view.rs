@@ -172,6 +172,11 @@ pub fn create_package_list_view(
             if let Some(old) = cells.borrow_mut().remove(&key) {
                 old.unbind();
             }
+            if let Some(placeholder) = list_item.child().and_downcast::<gtk4::Box>() {
+                while let Some(child) = placeholder.first_child() {
+                    placeholder.remove(&child);
+                }
+            }
         });
     }
 
@@ -253,6 +258,11 @@ pub fn create_package_list_view(
             let key = list_item.as_ptr() as usize;
             if let Some(old) = cells.borrow_mut().remove(&key) {
                 old.unbind();
+            }
+            if let Some(placeholder) = list_item.child().and_downcast::<gtk4::Box>() {
+                while let Some(child) = placeholder.first_child() {
+                    placeholder.remove(&child);
+                }
             }
         });
     }
