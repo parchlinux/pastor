@@ -1629,6 +1629,7 @@ dependencies = [
  "gtk4",
  "ksni",
  "libadwaita",
+ "libc",
  "libflatpak",
  "pacmanconf",
  "pastor-alpm",

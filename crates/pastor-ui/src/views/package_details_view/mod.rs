@@ -10,7 +10,7 @@ use pastor_store::Store;
 
 use crate::models::TxMonitor;
 
-pub use screenshots::create_screenshot_widget;
+pub use screenshots::{create_screenshot_thumbnail, create_screenshot_widget};
 
 fn build_app_icon(pkg: &Package, size: i32) -> gtk4::Image {
     crate::icons::create_pkg_icon(pkg, size)

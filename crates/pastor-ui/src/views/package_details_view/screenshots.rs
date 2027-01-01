@@ -22,7 +22,20 @@ pub fn get_cache_path(url: &str) -> std::path::PathBuf {
     cache_dir
 }
 
+fn set_picture_scaled(picture: &gtk4::Picture, path: &std::path::Path, max_width: i32) {
+    if let Ok(pixbuf) = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(path, max_width, -1, true) {
+        let texture = gtk4::gdk::Texture::for_pixbuf(&pixbuf);
+        picture.set_paintable(Some(&texture));
+    } else {
+        picture.set_filename(Some(path));
+    }
+}
+
 pub fn create_screenshot_widget(url: &str) -> gtk4::Widget {
+    create_screenshot_thumbnail(url, 1280)
+}
+
+pub fn create_screenshot_thumbnail(url: &str, max_width: i32) -> gtk4::Widget {
     let overlay = gtk4::Overlay::builder()
         .height_request(240)
         .hexpand(true)
@@ -62,7 +75,7 @@ pub fn create_screenshot_widget(url: &str) -> gtk4::Widget {
     };
 
     if is_valid {
-        picture.set_filename(Some(&cache_file));
+        set_picture_scaled(&picture, &cache_file, max_width);
         spinner.set_visible(false);
     } else {
         spinner.set_visible(true);
@@ -97,7 +110,7 @@ pub fn create_screenshot_widget(url: &str) -> gtk4::Widget {
             .await;
 
             if let Ok(Ok(())) = res {
-                pic_clone.set_filename(Some(&target_file));
+                set_picture_scaled(&pic_clone, &target_file, max_width);
             }
             spin_clone.set_visible(false);
         });
