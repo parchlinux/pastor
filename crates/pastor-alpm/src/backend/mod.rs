@@ -22,6 +22,8 @@ use tokio::sync::mpsc::Sender;
 
 use crate::appstream::AlpmCatalog;
 
+type AlpmJob = Box<dyn FnOnce() + Send + 'static>;
+
 #[derive(Clone)]
 pub struct AlpmBackend {
     name: &'static str,
@@ -30,6 +32,10 @@ pub struct AlpmBackend {
     catalog_ready: Arc<tokio::sync::Notify>,
     catalog_loaded: Arc<AtomicBool>,
     active_cancellations: Arc<RwLock<HashMap<PackageId, Arc<AtomicBool>>>>,
+    /// Single dedicated worker thread for all libalpm database reads so
+    /// glibc keeps at most one arena for parsed syncdb allocations instead
+    /// of duplicating ~48 MB per spawn_blocking thread.
+    alpm_tx: Arc<std::sync::Mutex<std::sync::mpsc::Sender<AlpmJob>>>,
 }
 
 impl AlpmBackend {
@@ -51,6 +57,19 @@ impl AlpmBackend {
         let catalog_ready = Arc::new(tokio::sync::Notify::new());
         let catalog_loaded = Arc::new(AtomicBool::new(!needs_bg_load));
 
+        let (alpm_tx, alpm_rx) = std::sync::mpsc::channel::<AlpmJob>();
+        std::thread::Builder::new()
+            .name("pastor-alpm-db".into())
+            .spawn(move || {
+                while let Ok(job) = alpm_rx.recv() {
+                    job();
+                }
+            })
+            .map_err(|e| PastorError::BackendError {
+                backend: "alpm".into(),
+                message: format!("Failed to spawn ALPM db worker thread: {e}"),
+            })?;
+
         let backend = Self {
             name: "alpm",
             pacman_config,
@@ -58,6 +77,7 @@ impl AlpmBackend {
             catalog_ready: catalog_ready.clone(),
             catalog_loaded: catalog_loaded.clone(),
             active_cancellations: Arc::new(RwLock::new(HashMap::new())),
+            alpm_tx: Arc::new(std::sync::Mutex::new(alpm_tx)),
         };
 
         if needs_bg_load {
@@ -85,6 +105,33 @@ impl AlpmBackend {
         if !self.catalog_loaded.load(Ordering::SeqCst) {
             self.catalog_ready.notified().await;
         }
+    }
+
+    async fn run_db<T: Send + 'static>(
+        &self,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, PastorError> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let sent = self
+            .alpm_tx
+            .lock()
+            .map_err(|_| PastorError::BackendError {
+                backend: "alpm".into(),
+                message: "ALPM db worker lock poisoned".into(),
+            })?
+            .send(Box::new(move || {
+                let _ = tx.send(f());
+            }));
+        if sent.is_err() {
+            return Err(PastorError::BackendError {
+                backend: "alpm".into(),
+                message: "ALPM db worker thread exited".into(),
+            });
+        }
+        rx.await.map_err(|e| PastorError::BackendError {
+            backend: "alpm".into(),
+            message: format!("ALPM db worker task failed: {e}"),
+        })
     }
 
     pub fn get_installed_pkg_version(&self, name: &str) -> Option<String> {
@@ -372,7 +419,7 @@ impl AlpmBackend {
         let pacman = self.pacman_config.clone();
         let deps = deb_depends.to_vec();
 
-        tokio::task::spawn_blocking(move || {
+        self.run_db(move || {
             let Ok(alpm) = crate::backend::privileged::create_alpm(&pacman) else {
                 return (pastor_core::map_debian_depends_offline(&deps), Vec::new());
             };
@@ -428,15 +475,11 @@ impl PackageBackend for AlpmBackend {
         let catalog_arc = self.catalog.clone();
         let q = query.to_string();
 
-        tokio::task::spawn_blocking(move || {
+        self.run_db(move || {
             let catalog = catalog_arc.read().unwrap();
             search::search(&pacman, &catalog, &q)
         })
-        .await
-        .map_err(|e| PastorError::BackendError {
-            backend: "alpm".into(),
-            message: format!("search task failed: {e}"),
-        })?
+        .await?
     }
 
     async fn get_by_category(
@@ -446,15 +489,11 @@ impl PackageBackend for AlpmBackend {
         let pacman = self.pacman_config.clone();
         let catalog_arc = self.catalog.clone();
 
-        tokio::task::spawn_blocking(move || {
+        self.run_db(move || {
             let catalog = catalog_arc.read().unwrap();
             search::get_by_category(&pacman, &catalog, category)
         })
-        .await
-        .map_err(|e| PastorError::BackendError {
-            backend: "alpm".into(),
-            message: format!("get_by_category task failed: {e}"),
-        })?
+        .await?
     }
 
     async fn curated_picks(&self) -> Result<Vec<Package>, PastorError> {
@@ -470,15 +509,11 @@ impl PackageBackend for AlpmBackend {
         let pacman = self.pacman_config.clone();
         let catalog_arc = self.catalog.clone();
 
-        tokio::task::spawn_blocking(move || {
+        self.run_db(move || {
             let catalog = catalog_arc.read().unwrap();
             search::get_package(&pacman, &catalog, &name)
         })
-        .await
-        .map_err(|e| PastorError::BackendError {
-            backend: "alpm".into(),
-            message: format!("get_package task failed: {e}"),
-        })?
+        .await?
     }
 
     async fn get_packages_batch(&self, ids: &[PackageId]) -> Result<Vec<Package>, PastorError> {
@@ -495,41 +530,28 @@ impl PackageBackend for AlpmBackend {
         let pacman = self.pacman_config.clone();
         let catalog_arc = self.catalog.clone();
 
-        tokio::task::spawn_blocking(move || {
+        self.run_db(move || {
             let catalog = catalog_arc.read().unwrap();
             search::get_packages_batch(&pacman, &catalog, &names)
         })
-        .await
-        .map_err(|e| PastorError::BackendError {
-            backend: "alpm".into(),
-            message: format!("get_packages_batch task failed: {e}"),
-        })?
+        .await?
     }
 
     async fn installed(&self) -> Result<Vec<Package>, PastorError> {
         let pacman = self.pacman_config.clone();
         let catalog_arc = self.catalog.clone();
 
-        tokio::task::spawn_blocking(move || {
+        self.run_db(move || {
             let catalog = catalog_arc.read().unwrap();
             search::installed(&pacman, &catalog)
         })
-        .await
-        .map_err(|e| PastorError::BackendError {
-            backend: "alpm".into(),
-            message: format!("installed task failed: {e}"),
-        })?
+        .await?
     }
 
     async fn updates(&self) -> Result<Vec<PackageUpdate>, PastorError> {
         let pacman = self.pacman_config.clone();
 
-        tokio::task::spawn_blocking(move || search::updates(&pacman))
-            .await
-            .map_err(|e| PastorError::BackendError {
-                backend: "alpm".into(),
-                message: format!("updates task failed: {e}"),
-            })?
+        self.run_db(move || search::updates(&pacman)).await?
     }
 
     async fn install(

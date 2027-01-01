@@ -48,6 +48,12 @@ struct AlpmCacheFile {
     catalog: AlpmCatalog,
 }
 
+#[derive(Serialize)]
+struct AlpmCacheFileRef<'a> {
+    signature: u64,
+    catalog: &'a AlpmCatalog,
+}
+
 fn compute_swcatalog_signature() -> u64 {
     let mut sig: u64 = 0x53574b5744_u64.wrapping_add(6); // SWKWD v6 cache salt
     let matcher = LocaleMatcher::from_env();
@@ -126,9 +132,9 @@ impl AlpmCatalog {
     pub fn save_to_cache(&self) {
         let path = get_catalog_cache_file();
         let sig = compute_swcatalog_signature();
-        let data = AlpmCacheFile {
+        let data = AlpmCacheFileRef {
             signature: sig,
-            catalog: self.clone(),
+            catalog: self,
         };
         if let Ok(payload) = bincode::serialize(&data)
             && write_cache_file(&path, &payload).is_ok()

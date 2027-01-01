@@ -79,6 +79,12 @@ struct FlatpakCacheFile {
     catalog: AppstreamCatalog,
 }
 
+#[derive(Serialize)]
+struct FlatpakCacheFileRef<'a> {
+    signature: u64,
+    catalog: &'a AppstreamCatalog,
+}
+
 fn compute_flatpak_appstream_signature(effective_dir: &Path, appstream_dir: &Path) -> u64 {
     let mut sig: u64 = 0x464c415450414b_u64.wrapping_add(4);
     let matcher = LocaleMatcher::from_env();
@@ -219,9 +225,9 @@ impl AppstreamCatalog {
         }
 
         // Save to binary cache for instant cold starts
-        let cache_data = FlatpakCacheFile {
+        let cache_data = FlatpakCacheFileRef {
             signature: sig,
-            catalog: catalog.clone(),
+            catalog: &catalog,
         };
         if let Ok(payload) = bincode::serialize(&cache_data)
             && write_cache_file(&cache_file, &payload).is_ok()

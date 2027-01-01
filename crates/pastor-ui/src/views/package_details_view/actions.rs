@@ -485,11 +485,20 @@ pub fn resolve_app_info(pkg: &Package) -> Option<gtk4::gio::AppInfo> {
         }
     }
 
-    // 2. Match by executable filename
+    // 2. Match by executable filename. Use commandline() (Option<PathBuf>) rather
+    //    than executable(), which panics in gio when a .desktop file has no Exec=.
     for app in &all_apps {
-        let exe = app.executable();
-        let exe_str = exe.to_string_lossy();
-        let exe_base = exe.file_name().and_then(|n| n.to_str()).unwrap_or(&exe_str);
+        let Some(cmdline) = app.commandline() else {
+            continue;
+        };
+        let cmd_str = cmdline.to_string_lossy();
+        let Some(exe_token) = cmd_str.split_whitespace().next() else {
+            continue;
+        };
+        let exe_base = std::path::Path::new(exe_token)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(exe_token);
         if exe_base.eq_ignore_ascii_case(pkg_name) || exe_base.eq_ignore_ascii_case(&pkg_clean) {
             return Some(app.clone());
         }

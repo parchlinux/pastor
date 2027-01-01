@@ -91,10 +91,11 @@ pub fn create_explore_view(
             .get_curated_picks()
             .await
             .unwrap_or_default();
-        let flatpak_picks: Vec<_> = picks
+        let mut flatpak_picks: Vec<_> = picks
             .into_iter()
             .filter(|p| matches!(p.id.source, PackageSource::Flatpak { .. }))
             .collect();
+        flatpak_picks.truncate(8);
 
         if !flatpak_picks.is_empty() {
             carousel_clone.remove(&initial_hero);
@@ -382,7 +383,8 @@ fn create_banner_card(
             .overflow(gtk4::Overflow::Hidden)
             .build();
 
-        let shot_widget = crate::views::package_details_view::create_screenshot_widget(first_shot);
+        let shot_widget =
+            crate::views::package_details_view::create_screenshot_thumbnail(first_shot, 640);
         shot_box.append(&shot_widget);
         card.append(&shot_box);
     }

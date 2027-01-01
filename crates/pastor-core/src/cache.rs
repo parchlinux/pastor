@@ -64,12 +64,14 @@ pub fn read_cache_file(path: &Path) -> Option<Vec<u8>> {
     if payload_len.checked_add(24) != Some(buf.len() as u64) {
         return None;
     }
-    let (payload, checksum_bytes) = buf[16..].split_at(payload_len as usize);
-    let checksum = u64::from_le_bytes(checksum_bytes.try_into().ok()?);
-    if checksum != fnv1a(payload) {
+    let payload_end = 16 + payload_len as usize;
+    let checksum = u64::from_le_bytes(buf[payload_end..].try_into().ok()?);
+    if checksum != fnv1a(&buf[16..payload_end]) {
         return None;
     }
-    Some(payload.to_vec())
+    buf.truncate(payload_end);
+    buf.drain(0..16);
+    Some(buf)
 }
 
 /// Get the base cache directory for Pastor (`$XDG_CACHE_HOME/pastor` or `~/.cache/pastor`).

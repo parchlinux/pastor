@@ -69,10 +69,13 @@ impl FlatpakBackend {
         let has_cache = Self::check_cache_exists(&inst, &remotes);
         let catalog_arc = Arc::new(RwLock::new(AppstreamCatalog::default()));
 
+        let refresh_lock = Arc::new(tokio::sync::Mutex::new(()));
         {
             let cat_clone = catalog_arc.clone();
             let remotes_clone = remotes.clone();
+            let lock_clone = refresh_lock.clone();
             tokio::task::spawn_blocking(move || {
+                let _guard = lock_clone.blocking_lock();
                 if let Ok(inst) = Self::create_installation(user) {
                     tracing::info!(
                         "Loading Flatpak catalog in background (has_cache={has_cache})..."
@@ -108,7 +111,7 @@ impl FlatpakBackend {
             curated_cache: Arc::new(RwLock::new(None)),
             http_agent,
             active_cancellables: Arc::new(RwLock::new(HashMap::new())),
-            refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
+            refresh_lock,
         })
     }
 
@@ -177,6 +180,20 @@ impl FlatpakBackend {
             }
         }
 
+        // Serialize initial load and network refresh so parallel UI sections never
+        // deserialize or duplicate the Flatpak AppStream catalog concurrently.
+        let _guard = self.refresh_lock.lock().await;
+        {
+            let populated = self
+                .catalog
+                .read()
+                .map(|c| !c.components.is_empty())
+                .unwrap_or(false);
+            if populated {
+                return;
+            }
+        }
+
         // 1. First attempt: reload from local disk or cache without touching the network
         self.reload_catalog();
         {
@@ -190,18 +207,7 @@ impl FlatpakBackend {
             }
         }
 
-        // 2. Network synchronization: serialize via lock so parallel UI sections never duplicate sync
-        let _guard = self.refresh_lock.lock().await;
-        {
-            let populated = self
-                .catalog
-                .read()
-                .map(|c| !c.components.is_empty())
-                .unwrap_or(false);
-            if populated {
-                return;
-            }
-        }
+        // 2. Network synchronization (still holding refresh_lock)
 
         let user = self.user;
         let remotes = self.remotes.clone();
@@ -579,6 +585,7 @@ impl PackageBackend for FlatpakBackend {
 
         let icons_dir = catalog_guard.icons_dir.as_deref();
         let mut results = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         match category {
             PackageCategory::Featured => {
                 let featured_ids = [
@@ -609,7 +616,7 @@ impl PackageBackend for FlatpakBackend {
                         let installed_ver = installed_info.map(|(v, _)| v.clone());
                         let origin = installed_info.map(|(_, o)| o.clone());
                         let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
-                        if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
+                        if seen.insert(pkg.id.name.clone()) {
                             results.push(pkg);
                         }
                     }
@@ -621,7 +628,7 @@ impl PackageBackend for FlatpakBackend {
                             let installed_ver = installed_info.map(|(v, _)| v.clone());
                             let origin = installed_info.map(|(_, o)| o.clone());
                             let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
-                            if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
+                            if seen.insert(pkg.id.name.clone()) {
                                 results.push(pkg);
                             }
                             if results.len() >= 16 {
@@ -656,7 +663,7 @@ impl PackageBackend for FlatpakBackend {
                         let installed_ver = installed_info.map(|(v, _)| v.clone());
                         let origin = installed_info.map(|(_, o)| o.clone());
                         let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
-                        if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
+                        if seen.insert(pkg.id.name.clone()) {
                             results.push(pkg);
                         }
                     }
@@ -670,7 +677,7 @@ impl PackageBackend for FlatpakBackend {
                             let installed_ver = installed_info.map(|(v, _)| v.clone());
                             let origin = installed_info.map(|(_, o)| o.clone());
                             let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
-                            if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
+                            if seen.insert(pkg.id.name.clone()) {
                                 results.push(pkg);
                             }
                             if results.len() >= 10 {
@@ -688,7 +695,7 @@ impl PackageBackend for FlatpakBackend {
                         let origin = installed_info.map(|(_, o)| o.clone());
 
                         let pkg = self.build_package(id, Some(comp), icons_dir, installed_ver, origin);
-                        if !results.iter().any(|p: &Package| p.id.name == pkg.id.name) {
+                        if seen.insert(pkg.id.name.clone()) {
                             results.push(pkg);
                         }
                     }

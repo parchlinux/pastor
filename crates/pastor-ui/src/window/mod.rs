@@ -58,6 +58,10 @@ impl MainWindow {
         // Minimize / hide to tray on close request rather than terminating
         window.connect_close_request(|w| {
             w.set_visible(false);
+            #[cfg(target_os = "linux")]
+            unsafe {
+                libc::malloc_trim(0);
+            }
             glib::Propagation::Stop
         });
 

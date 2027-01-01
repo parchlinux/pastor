@@ -15,6 +15,12 @@ use app::Application;
 use gtk4::glib;
 
 fn main() -> glib::ExitCode {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        // Limit glibc per-thread malloc arenas before spawning GTK/Tokio threads.
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+
     let args: Vec<String> = std::env::args().collect();
     if args.len() >= 2 && args[1] == "--alpm-worker" {
         if let Err(e) = pastor_alpm::run_worker(&args[2..]) {
@@ -43,6 +49,8 @@ fn main() -> glib::ExitCode {
     // Initialize multi-threaded Tokio runtime so async tasks, network timers, and sleeps
     // running in glib futures have an active reactor context.
     let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
         .enable_all()
         .build()
         .expect("Failed to initialize Tokio runtime");
